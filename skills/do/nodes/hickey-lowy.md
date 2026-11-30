@@ -43,7 +43,7 @@ requirements. The brief supplies:
 
 - The full task prompt plus anything relevant that **research** uncovered
 - Scope: the exact diff snapshot fetched once with `vcs_read { op: "diff-range" }`, retained at its
-  existing `artifact://` URI when spilled, otherwise authored in `local://`
+  existing `local://N.log` spill URI (`artifact://` in pre-19.0 sessions) when spilled, otherwise authored in `local://`
 - **Baseline contract**: "The diff's deleted side is the behavioral baseline: preserve deleted
   behavior unless the task explicitly requests a change. Every finding whose fix would make behavior
   stricter or semantically different must cite a deleted-side hunk demonstrating that exact behavior
