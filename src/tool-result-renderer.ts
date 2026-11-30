@@ -56,9 +56,10 @@ function valueLines(value: unknown, indent = ""): string[] {
   return [`${indent}${String(value)}`];
 }
 
-function presentation(
+/** The human view as one pi-tui text node; the host splits lines and wraps. */
+export function renderResult(
   result: AgentToolResult<ToolDetails>,
-  expanded: boolean,
+  options: ToolRenderResultOptions,
 ): string {
   const value = result.details?.value;
   const summary =
@@ -74,7 +75,7 @@ function presentation(
         )
       : (summary ?? valueLines(value));
   const visible =
-    expanded || lines.length <= 12
+    options.expanded || lines.length <= 12
       ? lines
       : [...lines.slice(0, 12), `… ${lines.length - 12} more lines (expand)`];
   const clean = visible.map((line) =>
@@ -84,12 +85,4 @@ function presentation(
   // A view of only blank lines still draws one row (the rows renderer did);
   // only a truly empty view draws nothing.
   return clean.length > 0 && text === "" ? " " : text;
-}
-
-/** The human view as one pi-tui text node; the host splits lines and wraps. */
-export function renderResult(
-  result: AgentToolResult<ToolDetails>,
-  options: ToolRenderResultOptions,
-): string {
-  return presentation(result, options.expanded);
 }
