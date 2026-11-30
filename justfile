@@ -8,7 +8,7 @@ nix_shell := if env('IN_NIX_SHELL', '') != '' { '' } else { 'nix develop ' + rep
 test: test-tools
     {{ nix_shell }} env REPO_ROOT={{ repo }} bats -r tests/
 
-# Install the lockfile-pinned schema and renderer dependencies for all Node consumers.
+# Install the lockfile-pinned Node dependencies for all Node consumers.
 node-deps:
     {{ nix_shell }} npm ci
 
