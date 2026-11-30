@@ -63,7 +63,7 @@ function valueLines(value: unknown, indent = ""): string[] {
   return [`${indent}${String(value)}`];
 }
 
-function presentation(result: Result, expanded: boolean): string[] {
+function presentation(result: Result, expanded: boolean): string {
   const value = result.details?.value;
   const summary =
     result.details?.op === "summary" && record(value)
@@ -81,14 +81,16 @@ function presentation(result: Result, expanded: boolean): string[] {
     expanded || lines.length <= 12
       ? lines
       : [...lines.slice(0, 12), `… ${lines.length - 12} more lines (expand)`];
-  // Nodes draw nothing for an empty string, so a blank line becomes one space.
-  return visible.map((line) => {
-    const clean = stripVTControlCharacters(line).replace(/\r/g, "");
-    return clean === "" ? " " : clean;
-  });
+  const clean = visible.map((line) =>
+    stripVTControlCharacters(line).replace(/\r/g, ""),
+  );
+  const text = clean.join("\n");
+  // A view of only blank lines still draws one row (the rows renderer did);
+  // only a truly empty view draws nothing.
+  return clean.length > 0 && text === "" ? " " : text;
 }
 
-/** The human view as pi-tui nodes: one text node per line, wrapped by the host. */
-export function renderResult(result: Result, options: Options): string[] {
+/** The human view as one pi-tui text node; the host splits lines and wraps. */
+export function renderResult(result: Result, options: Options): string {
   return presentation(result, options.expanded);
 }
