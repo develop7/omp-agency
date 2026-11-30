@@ -1,16 +1,9 @@
 import { stripVTControlCharacters } from "node:util";
+import type {
+  AgentToolResult,
+  ToolRenderResultOptions,
+} from "@oh-my-pi/pi-coding-agent";
 import type { ToolDetails } from "./tool-results.js";
-
-/** The tool result the renderer draws; OMP's `AgentToolResult`, structurally. */
-type Result = {
-  content: readonly { type: string; text?: string }[];
-  details?: ToolDetails | undefined;
-};
-
-/** The render options the renderer reads; OMP's tool render options, structurally. */
-type Options = {
-  expanded: boolean;
-};
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -63,7 +56,10 @@ function valueLines(value: unknown, indent = ""): string[] {
   return [`${indent}${String(value)}`];
 }
 
-function presentation(result: Result, expanded: boolean): string {
+function presentation(
+  result: AgentToolResult<ToolDetails>,
+  expanded: boolean,
+): string {
   const value = result.details?.value;
   const summary =
     result.details?.op === "summary" && record(value)
@@ -91,6 +87,9 @@ function presentation(result: Result, expanded: boolean): string {
 }
 
 /** The human view as one pi-tui text node; the host splits lines and wraps. */
-export function renderResult(result: Result, options: Options): string {
+export function renderResult(
+  result: AgentToolResult<ToolDetails>,
+  options: ToolRenderResultOptions,
+): string {
   return presentation(result, options.expanded);
 }
