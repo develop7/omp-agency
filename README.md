@@ -299,10 +299,9 @@ Terminal result renderers project human-readable views from `details` (including
 a step timeline and job ledger for summaries); headless JSON stays complete.
 The renderer emits semantic pi-tui text nodes that the host wraps to width and
 draws in every backend.
-`just node-deps` installs the lockfile-pinned Node dependencies; both
-`test-tools` and standalone `runtime-check` depend on it, and publication runs it
-before staging. The staged runtime is dependency-free, so the installed package
-needs no npm install.
+`just node-deps` installs the lockfile-pinned Node dependencies; `test-tools`
+and the `fmt` gates depend on it. Staging itself needs no npm install: the
+staged runtime is dependency-free.
 
 The `vcs_read {op: "dirty"}` operation returns `clean`, `dirty`, or `no-vcs`
 with exit 0. `no-vcs` means no VCS was detected, not that the tree was inspected
