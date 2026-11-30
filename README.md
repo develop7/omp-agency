@@ -340,14 +340,13 @@ than rediscovering them.
 
 Reviewer handoffs follow [`review-handoff`](skills/review-handoff/SKILL.md):
 authored briefs and rules go in named `local://review-<round>/` files, existing
-tool spills stay at their `local://N.log` URI (`artifact://` in pre-19.0
-sessions), and completed reviewer findings stay at
-`agent://` while their output remains unchanged. Task prompts contain short
-read-first instructions and references, never inline payloads or `/tmp` handoff
-files. Reviewers read every required input completely and stop on missing or
-incomplete context. Inputs remain fixed through retries and cross-validation;
-changed inputs start a new round. This is a shared skill contract, not runtime
-interception of OMP's task tool.
+tool spills stay at the spill URI `review-handoff` defines, and completed
+reviewer findings stay at `agent://` while their output remains unchanged.
+Task prompts contain short read-first instructions and references, never
+inline payloads or `/tmp` handoff files. Reviewers read every required input
+completely and stop on missing or incomplete context. Inputs remain fixed
+through retries and cross-validation; changed inputs start a new round. This
+is a shared skill contract, not runtime interception of OMP's task tool.
 
 Backend parsers and permission checks remain authoritative; old model-facing
 `args` payloads are rejected rather than translated through a compatibility layer.
