@@ -20,18 +20,9 @@
  *       distribution commit exists so sha is the real dist commit.
  */
 
-import {
-  readFile,
-  writeFile,
-  mkdir,
-  stat,
-  rm,
-  cp,
-  readdir,
-} from "node:fs/promises";
+import { readFile, writeFile, mkdir, stat, rm, cp } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { execFileSync } from "node:child_process";
 
 const USAGE = `usage: package-runtime.mjs --out <dir> [--catalog <repo> <ref> <sha> <version>] [--verify]`;
 
@@ -136,41 +127,6 @@ async function stage(repoRoot, outDir) {
     await mkdir(dirname(target), { recursive: true });
     await cp(source, target);
   }
-  // Marketplace installs may not install npm dependencies. Ship the renderer's
-  // focused wrapping library in its runtime module, not as a node_modules tree.
-  execFileSync(
-    "esbuild",
-    [
-      join(repoRoot, "src/tool-result-renderer.ts"),
-      "--bundle",
-      "--format=esm",
-      "--platform=node",
-      `--outfile=${join(outDir, "src/tool-result-renderer.ts")}`,
-    ],
-    { stdio: "inherit" },
-  );
-  const lock = JSON.parse(
-    await readFile(join(repoRoot, "package-lock.json"), "utf8"),
-  );
-  const notices = [];
-  for (const [path, pkg] of Object.entries(lock.packages)) {
-    if (!path || pkg.dev) continue;
-    const directory = join(repoRoot, path);
-    const licenses = (await readdir(directory)).filter((name) =>
-      /^licen[cs]e(?:[.-]|$)/i.test(name),
-    );
-    if (licenses.length === 0)
-      fail(`missing bundled dependency license: ${path}`);
-    for (const license of licenses) {
-      notices.push(
-        `${path} ${pkg.version}\n\n${await readFile(join(directory, license), "utf8")}`,
-      );
-    }
-  }
-  await writeFile(
-    join(outDir, "THIRD-PARTY-LICENSES.txt"),
-    notices.join("\n\n"),
-  );
   for (const dir of RUNTIME_DIRS) {
     const source = join(repoRoot, dir);
     if (!(await exists(source)))
