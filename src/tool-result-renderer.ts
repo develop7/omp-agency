@@ -82,7 +82,7 @@ export function renderResult(
     stripVTControlCharacters(line).replace(/\r/g, ""),
   );
   const text = clean.join("\n");
-  // A view of only blank lines still draws one row (the rows renderer did);
-  // only a truly empty view draws nothing.
-  return clean.length > 0 && text === "" ? " " : text;
+  // The rows renderer drew a row even for an empty view; keep it, since the
+  // host draws nothing for an empty string node.
+  return text === "" ? " " : text;
 }
