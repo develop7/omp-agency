@@ -1,14 +1,9 @@
 import { stripVTControlCharacters } from "node:util";
-import wrapAnsi from "wrap-ansi";
-import type { Component } from "@oh-my-pi/pi-tui";
 import type {
-  NativeToolView,
-  ToolRenderResult,
-  RenderResultOptions,
-} from "@oh-my-pi/pi-tui/tools/renderer";
+  AgentToolResult,
+  ToolRenderResultOptions,
+} from "@oh-my-pi/pi-coding-agent";
 import type { ToolDetails } from "./tool-results.js";
-
-type Result = ToolRenderResult<ToolDetails>;
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -61,7 +56,11 @@ function valueLines(value: unknown, indent = ""): string[] {
   return [`${indent}${String(value)}`];
 }
 
-function presentation(result: Result, expanded: boolean): string {
+/** The human view as one pi-tui text node; the host splits lines and wraps. */
+export function renderResult(
+  result: AgentToolResult<ToolDetails>,
+  options: ToolRenderResultOptions,
+): string {
   const value = result.details?.value;
   const summary =
     result.details?.op === "summary" && record(value)
@@ -76,36 +75,14 @@ function presentation(result: Result, expanded: boolean): string {
         )
       : (summary ?? valueLines(value));
   const visible =
-    expanded || lines.length <= 12
+    options.expanded || lines.length <= 12
       ? lines
       : [...lines.slice(0, 12), `… ${lines.length - 12} more lines (expand)`];
-  return stripVTControlCharacters(visible.join("\n")).replace(/\r/g, "");
-}
-
-/** Render immutable human-readable rows with Unicode-aware terminal wrapping. */
-export function renderResult(
-  result: Result,
-  options: RenderResultOptions,
-): Component {
-  const text = presentation(result, options.expanded);
-  return {
-    render(width: number) {
-      return wrapAnsi(text, Math.max(1, width), {
-        hard: true,
-        trim: false,
-      }).split("\n");
-    },
-  };
-}
-
-/** Describe the same human view for native TSP terminals without ANSI framing. */
-export function describeResult(
-  result: Result,
-  options: RenderResultOptions,
-): NativeToolView {
-  return {
-    tool: { target: result.details?.op },
-    body: [{ k: "text", p: { text: presentation(result, options.expanded) } }],
-    tone: result.isError ? "error" : undefined,
-  };
+  const clean = visible.map((line) =>
+    stripVTControlCharacters(line).replace(/\r/g, ""),
+  );
+  const text = clean.join("\n");
+  // The rows renderer drew a row even for an empty view; keep it, since the
+  // host draws nothing for an empty string node.
+  return text === "" ? " " : text;
 }

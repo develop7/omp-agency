@@ -297,12 +297,11 @@ operation with prose output rather than a semantic result.
 
 Terminal result renderers project human-readable views from `details` (including
 a step timeline and job ledger for summaries); headless JSON stays complete.
-The ANSI renderer uses `wrap-ansi` for Unicode-aware wrapping; the native renderer
-emits semantic TSP text nodes.
-`just node-deps` installs the lockfile-pinned Node dependencies; both
-`test-tools` and standalone `runtime-check` depend on it, and publication runs it
-before staging. Runtime staging bundles the renderer library and license notices
-so the installed package does not need a separate npm install.
+The renderer emits semantic pi-tui text nodes that the host wraps to width and
+draws in every backend.
+`just node-deps` installs the lockfile-pinned Node dependencies; `test-tools`
+and the `fmt` gates depend on it. Staging itself needs no npm install: the
+staged runtime is dependency-free.
 
 The `vcs_read {op: "dirty"}` operation returns `clean`, `dirty`, or `no-vcs`
 with exit 0. `no-vcs` means no VCS was detected, not that the tree was inspected
@@ -341,13 +340,13 @@ than rediscovering them.
 
 Reviewer handoffs follow [`review-handoff`](skills/review-handoff/SKILL.md):
 authored briefs and rules go in named `local://review-<round>/` files, existing
-tool spills stay at `artifact://`, and completed reviewer findings stay at
-`agent://` while their output remains unchanged. Task prompts contain short
-read-first instructions and references, never inline payloads or `/tmp` handoff
-files. Reviewers read every required input completely and stop on missing or
-incomplete context. Inputs remain fixed through retries and cross-validation;
-changed inputs start a new round. This is a shared skill contract, not runtime
-interception of OMP's task tool.
+tool spills stay at the spill URI `review-handoff` defines, and completed
+reviewer findings stay at `agent://` while their output remains unchanged.
+Task prompts contain short read-first instructions and references, never
+inline payloads or `/tmp` handoff files. Reviewers read every required input
+completely and stop on missing or incomplete context. Inputs remain fixed
+through retries and cross-validation; changed inputs start a new round. This
+is a shared skill contract, not runtime interception of OMP's task tool.
 
 Backend parsers and permission checks remain authoritative; old model-facing
 `args` payloads are rejected rather than translated through a compatibility layer.
