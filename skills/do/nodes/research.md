@@ -27,11 +27,11 @@ description: Research the task thoroughly before writing code.
 
 **Keep the main context lean.** Before your third `read` in this step, delegate the rest via the `task`
 tool (`agent: "scout"`). Main-context reads are reserved for (a) specific files the user named in the
-prompt, and (b) verifying a specific file:line a scout cited — only with a ranged `path:N-M` selector
-(`offset`/`limit` args are ignored and return the whole file), never full-file. Anything that smells like "map the codebase", "find all callers", "understand how X works
-across the repo" — delegate. The scout returns a file:line map; keep that map and reference it in
-later steps instead of re-reading. Use `grep`/`glob` before `read`: if the question can be answered by
-searching, don't open the file.
+prompt, and (b) verifying a specific file:line a scout cited — only with a ranged `path:N-M`
+selector (`offset`/`limit` args are not supported), never full-file. Anything that smells like
+"map the codebase", "find all callers", "understand how X works across the repo" — delegate. The
+scout returns a file:line map; keep that map and reference it in later steps instead of re-reading.
+Use `grep`/`glob` before `read`: if the question can be answered by searching, don't open the file.
 
 **Verify**: can articulate what needs to change, where, and why, with file:line citations drawn from
 the research map (not re-read in main context).
