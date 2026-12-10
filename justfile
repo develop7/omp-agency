@@ -8,7 +8,7 @@ nix_shell := if env('IN_NIX_SHELL', '') != '' { '' } else { 'nix develop ' + rep
 test: test-tools
     {{ nix_shell }} env REPO_ROOT={{ repo }} bats -r tests/
 
-# Install the lockfile-pinned schema and renderer dependencies for all Node consumers.
+# Install the lockfile-pinned Node dependencies for all Node consumers.
 node-deps:
     {{ nix_shell }} npm ci
 
@@ -91,8 +91,8 @@ ci: test test-pure test-vm lint lint-workflows lint-skills fmt-check runtime-che
 # Stage the minimal runtime package and verify it end-to-end: manifest paths,
 # staged imports, catalog consistency (when --catalog is passed), and the
 # Nickel workflow-contract smoke scenarios run against the staged runtime.
-# Builds artifacts and installs renderer dependencies even in a clean checkout.
-runtime-check out='dist-package': build nickel-build node-deps
+# Builds artifacts even in a clean checkout.
+runtime-check out='dist-package': build nickel-build
     {{ nix_shell }} bash -c 'set -euo pipefail; \
       trap "rm -rf {{ out }}" EXIT; \
       node scripts/package-runtime.mjs --out {{ out }} --verify \

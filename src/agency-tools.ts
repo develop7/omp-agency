@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { evaluateWorkflow } from "../nickel-vm/scripts/workflow-runtime.mjs";
 import { workflowEntryPoints, workflowSteps } from "./workflow-vocabulary.js";
 import { toolResult } from "./tool-results.js";
-import { renderResult, describeResult } from "./tool-result-renderer.js";
+import { renderResult } from "./tool-result-renderer.js";
 
 type ApiRequest = {
   tool: string;
@@ -225,7 +225,6 @@ export default function (pi: ExtensionAPI) {
     name: "vcs_read",
     label: "VCS Read",
     renderResult,
-    describeResult,
     description:
       "Read-only VCS operations selected by op. Diff, new-files, and log-range optionally filter paths. dirty reports clean/dirty/no-vcs status, not a file list; these are successful results, while inspection errors fail. working-copy-status reports the working-copy changes for supported Git/jj repositories. head-revision/current-branch return the current branch/bookmark (under jj, on @ or its parent); head-commit-sha returns the feature commit CI will run against. Sync owns fetching. No raw CLI arguments are accepted.",
     parameters: operationSchema(
@@ -279,7 +278,6 @@ export default function (pi: ExtensionAPI) {
     name: "vcs_write",
     label: "VCS Write",
     renderResult,
-    describeResult,
     description:
       "Mutating VCS operations: branch requires name; commit/fix-commit require message and files; push accepts ref. Only files the caller actually changed may be committed. Fields from other operations are rejected.",
     parameters: operationSchema(
@@ -392,7 +390,6 @@ export default function (pi: ExtensionAPI) {
     name: "forge",
     label: "Forge",
     renderResult,
-    describeResult,
     description:
       "Forge operations with named fields, never CLI flags. pr/issue identify a number, URL, or (PR only) branch; absent pr selects the current branch. JSON field names are supplied as a list. body and bodyFile are mutually exclusive. GitHub-only options such as jq, commit-based fill, and editor flows belong in github. Backend capability checks remain authoritative.",
     parameters: operationSchema(
@@ -592,7 +589,6 @@ export default function (pi: ExtensionAPI) {
     name: "workflow",
     label: "Workflow",
     renderResult,
-    describeResult,
     description:
       "Evaluate the Nickel /do workflow. Use field cli for the next-step decision or cli_seed with a declared entry point to seed/resume.",
     // The model-facing schema stays closed like the deleted `.strict()` arms
@@ -696,7 +692,6 @@ export default function (pi: ExtensionAPI) {
     name: "agency_driver",
     label: "Agency Driver",
     renderResult,
-    describeResult,
     description:
       "Advance/inspect /do state with operation-specific named fields. init accepts task/review/noVcs/minimal/restart/from; base and stack belong to sync and are mutually exclusive. start/skip use step; end uses status/verification/reason. Two skip spellings: skip records a scheduler-level skip (step not yet started, refuses on an active step); end with status skipped records a node-local skip (step already active) and requires a reason. job-start records a bounded worker job (id/name/step, optional budgetMinutes 1-120, driver-computed timestamps); job-end resolves it with an outcome plus optional verification. set takes typed value: booleans for capability/options, structured values for steps/pendingStep, strings for custom fields; the jobs ledger itself is never set directly. Step names and entry points come from the workflow manifest. No raw CLI args.",
     parameters: operationSchema(

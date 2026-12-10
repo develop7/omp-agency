@@ -15,7 +15,7 @@ The orchestrator prepares all required inputs before spawning reviewers:
 - Write authored briefs, assembled evidence, and resolved rules with `write` under a distinct
   `local://review-<round>/` path, regardless of payload size. Never stage reviewer payloads in `/tmp`,
   repository scratch files, or inline task arguments. External-repository scratch clones are not payloads.
-- Keep existing harness-spilled output at its `artifact://<id>` URI and completed reviewer output at
+- Keep existing harness-spilled output at its `local://N.log` URI (`artifact://<id>` in pre-19.0 sessions) and completed reviewer output at
   `agent://<id>`; reference those bytes directly rather than copying them just to use `local://`.
   Author an exact diff snapshot in `local://` only when no complete, stable native reference already exists.
 - The brief contains the full user task, relevant research, exact review scope (commit IDs for revisions),
