@@ -9,7 +9,7 @@ import {
   withIsolatedRepo,
 } from "./helpers.mjs";
 
-const tools = registerTools();
+const { tools } = registerTools();
 const schema = (name) => tool(tools, name).parameters;
 
 function diagnostic(name, input) {

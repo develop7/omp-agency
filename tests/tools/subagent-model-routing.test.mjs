@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createSubagentModelRouter } from "../../dist/agency-tools.mjs";
+import { registerTools } from "./helpers.mjs";
 
 // Minimal ExtensionContext double — only models.resolve matters.
 function ctx(availableModels) {
@@ -33,6 +34,15 @@ function event(overrides = {}) {
 }
 
 describe("createSubagentModelRouter", () => {
+  it("registers before_subagent_spawn handler", () => {
+    const { handlers } = registerTools();
+    assert.ok(
+      handlers.has("before_subagent_spawn"),
+      "before_subagent_spawn handler is registered",
+    );
+    assert.equal(typeof handlers.get("before_subagent_spawn"), "function");
+  });
+
   it("returns undefined for non-routed agents", () => {
     const route = createSubagentModelRouter();
     assert.equal(route(event({ agent: "other" }), ctx(ALL)), undefined);

@@ -14,7 +14,7 @@ import {
   withIsolatedRepo,
 } from "./helpers.mjs";
 
-const tools = registerTools();
+const { tools } = registerTools();
 const manifest = JSON.parse(
   await readFile(
     new URL("../../skills/do/workflow-manifest.json", import.meta.url),
@@ -1240,7 +1240,7 @@ test("real no-VCS sync succeeds only through the explicit noVcs contract", async
 });
 test("registered dirty reports Git and jj working-copy status tokens", async () => {
   await gitRepo(async (cwd) => {
-    const registered = registerTools();
+    const { tools: registered } = registerTools();
     const result = async () =>
       (await invoke(registered, "vcs_read", { op: "dirty" }, cwd)).details
         .value;
@@ -1257,7 +1257,7 @@ test("registered dirty reports Git and jj working-copy status tokens", async () 
   await withIsolatedRepo(async (cwd) => {
     execFileSync("jj", ["git", "init"], { cwd, stdio: "ignore" });
     process.env.VCS_OVERRIDE = "jj";
-    const registered = registerTools();
+    const { tools: registered } = registerTools();
     const result = async () =>
       (await invoke(registered, "vcs_read", { op: "dirty" }, cwd)).details
         .value;
@@ -1269,7 +1269,7 @@ test("registered dirty reports Git and jj working-copy status tokens", async () 
 
 test("registered dirty distinguishes Git and jj inspection failures from no VCS", async () => {
   await withIsolatedRepo(async (cwd) => {
-    const registered = registerTools();
+    const { tools: registered } = registerTools();
     process.env.VCS_OVERRIDE = "git";
     await assert.rejects(
       invoke(registered, "vcs_read", { op: "dirty" }, cwd),
@@ -1288,7 +1288,7 @@ test("registered dirty distinguishes Git and jj inspection failures from no VCS"
 
 test("registered working-copy-status reports clean and Git staged, untracked, and deleted paths", async () => {
   await gitRepo(async (cwd) => {
-    const registered = registerTools();
+    const { tools: registered } = registerTools();
 
     await writeFile(join(cwd, "deleted.txt"), "to delete\n");
     git(cwd, "add", "deleted.txt");
@@ -1318,7 +1318,7 @@ test("registered working-copy-status reports jj working-copy changes without a b
   await withIsolatedRepo(async (cwd) => {
     execFileSync("jj", ["git", "init"], { cwd, stdio: "ignore" });
     process.env.VCS_OVERRIDE = "jj";
-    const registered = registerTools();
+    const { tools: registered } = registerTools();
     await writeFile(join(cwd, "jj-change.txt"), "changed\n");
     const dirty = await invoke(
       registered,
@@ -1335,7 +1335,7 @@ test("registered working-copy-status reports jj working-copy changes without a b
 
 test("registered working-copy-status distinguishes inspection failure from no VCS", async () => {
   await withIsolatedRepo(async (cwd) => {
-    const registered = registerTools();
+    const { tools: registered } = registerTools();
     process.env.VCS_OVERRIDE = "git";
     await assert.rejects(
       invoke(registered, "vcs_read", { op: "working-copy-status" }, cwd),

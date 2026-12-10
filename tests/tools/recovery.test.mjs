@@ -68,7 +68,7 @@ async function recoveryRepo(run) {
 test("absent-run recovery offers runnable init choices without creating state", async () => {
   for (const noVcs of [true, false]) {
     await withIsolatedRepo(async (cwd) => {
-      const registered = registerTools();
+      const { tools: registered } = registerTools();
       const choices = await recoveryChoices(cwd, registered);
       await assert.rejects(readState(cwd), { code: "ENOENT" });
       assert.deepEqual(
@@ -191,7 +191,7 @@ test("inactive runs and invalid state offer no executable sync or reset recommen
     }
   }
   await withIsolatedRepo(async (cwd) => {
-    const registered = registerTools();
+    const { tools: registered } = registerTools();
     for (const contents of [
       "{",
       JSON.stringify({ status: "running", noVcs: "invalid" }),

@@ -97,7 +97,7 @@ test("forge rejects malformed JSON projections but leaves jq text uninterpreted"
     });
     process.env.PATH = `${bin}:${process.env.PATH}`;
     process.env.FORGE_OVERRIDE = "github";
-    const tools = registerTools();
+    const { tools } = registerTools();
     await assert.rejects(
       invoke(tools, "forge", { op: "pr-view", pr: "42", json: ["title"] }, cwd),
       /invalid JSON/,
@@ -117,7 +117,7 @@ test("forge capability absence is data but unsupported operations still fail", a
   const cliPath = new URL("../../pure/dist/agency-do.js", import.meta.url)
     .pathname;
   await withIsolatedRepo(async (cwd) => {
-    const tools = registerTools();
+    const { tools } = registerTools();
     for (const forge of ["github", "unknown"]) {
       process.env.FORGE_OVERRIDE = forge;
       const supported = forge === "github";

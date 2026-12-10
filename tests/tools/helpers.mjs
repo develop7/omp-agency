@@ -37,7 +37,7 @@ export function registerTools() {
       tools.set(tool.name, tool);
     },
   });
-  return tools;
+  return { tools, handlers };
 }
 
 export function tool(tools, name) {
@@ -77,7 +77,7 @@ export async function withIsolatedRepo(run) {
 }
 
 export async function initState(cwd = process.cwd(), options = {}) {
-  const tools = registerTools();
+  const { tools } = registerTools();
   await invoke(tools, "agency_driver", { op: "init", ...options }, cwd);
   return tools;
 }
