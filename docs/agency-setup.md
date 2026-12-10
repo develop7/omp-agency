@@ -51,7 +51,7 @@ modelRoles:
 
 ### Model pools and rotation
 
-When `hickey` and `lowy` run side by side, they should land on *different* models. Set a comma-separated pool — the plugin rotates across entries and ensures batch siblings never share a model:
+When `hickey` and `lowy` run side by side, they should land on _different_ models. Set a comma-separated pool — the plugin rotates across entries and ensures batch siblings never share a model:
 
 ```yaml
 modelRoles:
