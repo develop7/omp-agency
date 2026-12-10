@@ -11,19 +11,17 @@
  * `retry.fallbackChains.<role>` for multi-pattern roles.
  */
 
-import type { ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import type { BeforeSubagentSpawnEvent } from "@oh-my-pi/pi-coding-agent";
+import type {
+  BeforeSubagentSpawnEvent,
+  BeforeSubagentSpawnEventResult,
+  ExtensionContext,
+} from "@oh-my-pi/pi-coding-agent";
 
 /** Agents that participate in pool rotation. Routing scope, not model config. */
 const ROUTED_AGENTS = new Set(["hickey", "lowy"]);
 
 /** Maximum tracked batches before FIFO eviction. */
 const MAX_BATCHES = 32;
-
-export interface SpawnRoute {
-  model: string[];
-  note: string;
-}
 
 export function createSubagentModelRouter() {
   // Per-session state: the factory closure is rebound per session without
@@ -34,7 +32,7 @@ export function createSubagentModelRouter() {
   return function onSpawn(
     event: BeforeSubagentSpawnEvent,
     ctx: ExtensionContext,
-  ): SpawnRoute | undefined {
+  ): BeforeSubagentSpawnEventResult | undefined {
     if (!ROUTED_AGENTS.has(event.agent)) return;
     if (!event.modelRole) return; // literal/per-call pin — leave alone
 
@@ -52,25 +50,22 @@ export function createSubagentModelRouter() {
 
     // Stable modulus + forward-skip: rotation coverage does not depend on
     // how many entries the exclusion filter removes.
-    let picked: string | undefined;
-    for (let i = 0; i < pool.length; i++) {
-      const candidate = pool[(n + i) % pool.length];
-      if (!avoid.has(candidate)) {
-        picked = candidate;
-        break;
-      }
-    }
+    const picked = pool
+      .map((_, i) => pool[(n + i) % pool.length])
+      .find((m) => !avoid.has(m));
     if (!picked) return; // all excluded — defer to core (differ not guaranteed)
 
     if (batchId) {
-      if (!batches.has(batchId)) {
+      let batch = batches.get(batchId);
+      if (!batch) {
         if (batches.size >= MAX_BATCHES) {
           const oldest = batches.keys().next().value;
           if (oldest !== undefined) batches.delete(oldest);
         }
-        batches.set(batchId, new Set());
+        batch = new Set();
+        batches.set(batchId, batch);
       }
-      batches.get(batchId)!.add(picked);
+      batch.add(picked);
     }
 
     return {
