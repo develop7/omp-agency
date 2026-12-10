@@ -49,6 +49,35 @@ modelRoles:
   task: anthropic/claude-sonnet-4-5
 ```
 
+### Model pools and rotation
+
+When `hickey` and `lowy` run side by side, they should land on *different* models. Set a comma-separated pool — the plugin rotates across entries and ensures batch siblings never share a model:
+
+```yaml
+modelRoles:
+  task: "anthropic/claude-opus-4-5, openai/gpt-5.4, google/gemini-3-pro"
+```
+
+How it works:
+
+- Each agent spawn picks the next model in the pool (round-robin with forward-skip).
+- Children of the same `task` batch always get different models (best-effort: if the pool is exhausted, core decides).
+- Unavailable/unauthenticated models are skipped automatically.
+- Literal `model:` selectors in agent frontmatter or per-call `model` arguments are treated as pins and left alone — only role aliases participate in rotation.
+- The remaining pool entries become the child's retry fallback chain. Core ignores `retry.fallbackChains.<role>` for multi-pattern roles.
+- An alias override (`task.agentModelOverrides.hickey: "@fast"`) rotates within `@fast`'s pool. A literal override (`task.agentModelOverrides.hickey: "anthropic/claude-opus-4-5"`) is a pin and disables rotation for that agent.
+
+For per-agent pools, change the agent frontmatter to use distinct roles:
+
+```yaml
+# agents/hickey.md: model: "@hickey"
+# agents/lowy.md:   model: "@lowy"
+
+modelRoles:
+  hickey: "anthropic/claude-opus-4-5, anthropic/claude-sonnet-4-5"
+  lowy: "openai/gpt-5.4, google/gemini-3-pro"
+```
+
 Service tiers for sub-agents are controlled by `tier.subagent` (default: `inherit`):
 
 ```yaml

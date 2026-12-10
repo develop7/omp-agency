@@ -6,6 +6,10 @@ import { evaluateWorkflow } from "../nickel-vm/scripts/workflow-runtime.mjs";
 import { workflowEntryPoints, workflowSteps } from "./workflow-vocabulary.js";
 import { toolResult } from "./tool-results.js";
 import { renderResult, describeResult } from "./tool-result-renderer.js";
+import { createSubagentModelRouter } from "./subagent-model-routing.js";
+
+// Re-export for test access — the test bundle imports only this entry.
+export { createSubagentModelRouter } from "./subagent-model-routing.js";
 
 type ApiRequest = {
   tool: string;
@@ -86,6 +90,9 @@ async function executeForge(
 
 /** Register the model-facing contracts; the shared core retains semantic validation. */
 export default function (pi: ExtensionAPI) {
+  const routeSubagent = createSubagentModelRouter();
+  pi.on("before_subagent_spawn", routeSubagent);
+
   const z = pi.zod;
   const text = z.string().min(1);
   const selector = text.regex(/^[^-]/, "A selector cannot be a CLI flag");

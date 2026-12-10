@@ -26,9 +26,13 @@ export function parseInput(schema, value) {
 
 export function registerTools() {
   const tools = new Map();
+  const handlers = new Map();
   agencyTools({
     arktype: type,
     zod,
+    on(event, handler) {
+      handlers.set(event, handler);
+    },
     registerTool(tool) {
       tools.set(tool.name, tool);
     },
