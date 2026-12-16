@@ -1,0 +1,886 @@
+import { describe, test, expect, afterEach } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Effect } from "effect";
+import * as Result from "effect/Result";
+import * as Ops from "../../src/do/ops.js";
+import * as Results from "../../src/do/results.js";
+import * as State from "../../src/do/state.js";
+import type { StoreIdentity } from "../../src/do/context.js";
+import { StateStore, StateStoreLive } from "../../src/do/state-store.js";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+function runState<A>(effect: Effect.Effect<A, never, StateStore>): Promise<A> {
+  return Effect.runPromise(Effect.provide(effect, StateStoreLive));
+}
+
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function boolOf(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function failureOf<E>(result: Result.Result<unknown, E>): E {
+  if (Result.isFailure(result)) return result.failure;
+  throw new Error("expected failure");
+}
+
+function successOf<A>(result: Result.Result<A, unknown>): A {
+  if (Result.isSuccess(result)) return result.success;
+  throw new Error(`expected success, got ${String(result.failure)}`);
+}
+
+function step(
+  name: string,
+  status: State.StepStatus,
+  verification: string,
+  startedAt: string,
+  completedAt: string,
+  reason: string | null = null,
+): State.Step {
+  return { name, status, verification, startedAt, completedAt, reason };
+}
+
+const fullJob: State.Job = {
+  id: "police-pass1",
+  name: "Pass 1 structure review",
+  step: "police",
+  startedAt: "2026-10-16T12:00:00Z",
+  deadline: "2026-10-16T12:10:00Z",
+  finished: {
+    finishedAt: "2026-10-16T12:07:41Z",
+    outcome: "completed",
+    verification: "reviewed 12 files",
+  },
+};
+
+const openJob: State.Job = {
+  ...fullJob,
+  id: "police-pass2",
+  name: "Pass 2 detail review",
+  finished: null,
+};
+
+describe("state codec", () => {
+  test("unknown object field survives stringify", () => {
+    const source =
+      '{"workflow":"do","startedAt":"2024-01-01T00:00:00Z","active":"working","status":"running","steps":[],"pendingStep":null,"customField":{"nested":[true,2]},"customText":"kept"}';
+    const state = successOf(State.parseState(source));
+    const encoded = State.stringifyState(state);
+    expect(encoded).toBe(
+      '{"workflow":"do","startedAt":"2024-01-01T00:00:00Z","active":"working","status":"running","steps":[],"customField":{"nested":[true,2]},"customText":"kept"}',
+    );
+  });
+
+  test("unknown boolean/object value remains available and round-trips through set", () => {
+    const source =
+      '{"workflow":"do","startedAt":"2024-01-01T00:00:00Z","active":"working","status":"running","steps":[],"pendingStep":null,"customField":{"nested":[true,2]},"customText":"kept"}';
+    const encoded = State.stringifyState(successOf(State.parseState(source)));
+    const roundTripped = successOf(State.parseState(encoded));
+    expect(State.stateGetJson("customField", roundTripped)).not.toBeUndefined();
+
+    const withNewField = successOf(
+      State.setField("newFlag", true, roundTripped),
+    );
+    expect(boolOf(State.stateGetJson("newFlag", withNewField))).toBe(true);
+
+    const withSteps = successOf(
+      State.setField("steps", JSON.parse("[]"), withNewField),
+    );
+    expect(State.stateGetJson("steps", withSteps)).not.toBeUndefined();
+
+    const invalidSteps = State.setField("steps", true, withSteps);
+    expect(Result.isFailure(invalidSteps)).toBe(true);
+
+    const finalState = successOf(
+      State.parseState(State.stringifyState(withSteps)),
+    );
+    expect(boolOf(State.stateGetJson("newFlag", finalState))).toBe(true);
+  });
+
+  test("unknown active status is rejected", () => {
+    const parsed = State.parseState('{"active":"finished"}');
+    expect(failureOf(parsed)).toBe("state: invalid active 'finished'");
+  });
+
+  test("unknown workflow status is rejected", () => {
+    const parsed = State.parseState('{"status":"done"}');
+    expect(failureOf(parsed)).toBe("state: invalid status 'done'");
+  });
+
+  test("unknown step status is rejected", () => {
+    const parsed = State.parseState(
+      '{"steps":[{"name":"sync","status":"bananas","verification":"","startedAt":"2024-01-01T00:00:00Z","completedAt":"2024-01-01T00:00:00Z"}]}',
+    );
+    expect(failureOf(parsed)).toBe("state: invalid step status 'bananas'");
+  });
+
+  test("invalid step status is rejected at the command boundary", () => {
+    const parsed = Ops.parseResultsOp([
+      "step",
+      "sync",
+      "bananas",
+      "",
+      "now",
+      "now",
+    ]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) expect(parsed.failure.code).toBe(1);
+  });
+
+  test("multiple task arguments are rejected", () => {
+    const parsed = Ops.parseDriverOp(["init", "first", "second"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) expect(parsed.failure.code).toBe(2);
+  });
+
+  test("unknown entry point is rejected", () => {
+    const parsed = Ops.parseDriverOp(["init", "--from=followpu", "resume"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) expect(parsed.failure.code).toBe(2);
+  });
+
+  test("nickel cli_seed rejects an unknown entry point", () => {
+    const parsed = Ops.parseNickelOp(["cli_seed", "followpu"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) expect(parsed.failure.code).toBe(2);
+  });
+
+  test("unknown workflow step is rejected", () => {
+    const parsed = Ops.parseDriverOp(["start", "reserch"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) expect(parsed.failure.code).toBe(2);
+  });
+
+  test("result steps are restricted to workflow steps", () => {
+    const parsed = Ops.parseResultsOp(["step-start", "reserch"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) expect(parsed.failure.code).toBe(2);
+  });
+
+  test("string fields preserve literal true", () => {
+    const result = Results.jsonValueFor("task", "true");
+    expect(Result.isSuccess(result)).toBe(true);
+    if (Result.isSuccess(result)) {
+      expect(typeof result.success).toBe("string");
+      expect(result.success).toBe("true");
+    }
+  });
+
+  test("boolean fields decode literal true", () => {
+    const result = Results.jsonValueFor("review", "true");
+    expect(Result.isSuccess(result)).toBe(true);
+    if (Result.isSuccess(result)) {
+      expect(result.success).toBe(true);
+    }
+  });
+
+  test("terminal success makes the workflow idle", () => {
+    const terminal = State.finishWorkflow(
+      "completed",
+      State.initState("2024-01-01T00:00:00Z"),
+    );
+    expect(terminal.active).toBe("idle");
+    expect(terminal.status).toBe("completed");
+  });
+});
+
+describe("state step history", () => {
+  const firstStep = step(
+    "sync",
+    "passed",
+    "first recorded",
+    "2024-01-01T00:00:00Z",
+    "2024-01-01T00:00:00Z",
+  );
+  const middleStep = step(
+    "research",
+    "passed",
+    "middle recorded",
+    "2024-01-01T00:00:01Z",
+    "2024-01-01T00:00:01Z",
+  );
+  const lastStep = step(
+    "check",
+    "passed",
+    "last recorded",
+    "2024-01-01T00:00:02Z",
+    "2024-01-01T00:00:02Z",
+  );
+  const nextStep = step(
+    "evidence",
+    "passed",
+    "new record",
+    "2024-01-01T00:00:03Z",
+    "2024-01-01T00:00:03Z",
+  );
+
+  const oneBeforeLimit: State.State = {
+    ...State.initState("2024-01-01T00:00:00Z"),
+    steps: [
+      firstStep,
+      ...Array.from({ length: State.maxPersistedSteps - 2 }, () => middleStep),
+    ],
+  };
+  const fullHistory: State.State = {
+    ...oneBeforeLimit,
+    steps: [...oneBeforeLimit.steps, lastStep],
+  };
+  const overLimitHistory: State.State = {
+    ...fullHistory,
+    steps: [...fullHistory.steps, nextStep],
+  };
+
+  test(`append preserves ordered history at limit ${State.maxPersistedSteps}`, () => {
+    const updated = successOf(State.appendStep(nextStep, oneBeforeLimit));
+    expect(updated.steps.map((item) => item.name)).toEqual(
+      [...oneBeforeLimit.steps, nextStep].map((item) => item.name),
+    );
+  });
+
+  test(`append rejects history at limit ${State.maxPersistedSteps}`, () => {
+    const result = State.appendStep(nextStep, fullHistory);
+    expect(Result.isFailure(result)).toBe(true);
+    if (Result.isFailure(result)) {
+      expect(result.failure).toBe(
+        `state: step history limit (${State.maxPersistedSteps}) reached`,
+      );
+    }
+  });
+
+  test(`parse rejects history beyond limit ${State.maxPersistedSteps}`, () => {
+    const result = State.parseState(State.stringifyState(overLimitHistory));
+    expect(Result.isFailure(result)).toBe(true);
+    if (Result.isFailure(result)) {
+      expect(result.failure).toBe(
+        `state: step history limit (${State.maxPersistedSteps}) exceeded`,
+      );
+    }
+  });
+
+  test("append rejects an unknown step name", () => {
+    const result = State.appendStep(
+      { ...nextStep, name: "not-a-step" },
+      State.emptyState,
+    );
+    expect(failureOf(result)).toBe("state: unknown step 'not-a-step'");
+  });
+
+  test("append rejects an unknown step status", () => {
+    const result = State.appendStep(
+      { ...nextStep, status: "not-a-status" as State.StepStatus },
+      State.emptyState,
+    );
+    expect(failureOf(result)).toBe("state: invalid step status 'not-a-status'");
+  });
+
+  test("append rejects a reasonless skipped step", () => {
+    const result = State.appendStep(
+      { ...nextStep, status: "skipped", reason: null },
+      State.emptyState,
+    );
+    expect(failureOf(result)).toContain("no reason");
+  });
+
+  test("parse rejects a reasonless skipped step", () => {
+    const result = State.parseState(
+      '{"steps":[{"name":"sync","status":"skipped","verification":"","startedAt":"2024-01-01T00:00:00Z","completedAt":"2024-01-01T00:00:00Z"}]}',
+    );
+    expect(failureOf(result)).toContain("no reason");
+  });
+
+  test("parse accepts a skipped step with a reason", () => {
+    const parsed = successOf(
+      State.parseState(
+        '{"steps":[{"name":"sync","status":"skipped","verification":"","startedAt":"2024-01-01T00:00:00Z","completedAt":"2024-01-01T00:00:00Z","reason":"--no-vcs"}]}',
+      ),
+    );
+    expect(parsed.steps.length).not.toBe(0);
+  });
+});
+
+describe("state storage", () => {
+  test("absent state reads as no snapshot", async () => {
+    const storageRoot = await makeTempDir("state-store-");
+    const cwd = await makeTempDir("worktree-");
+    const store = await runState(
+      State.resolveStore({ stateDir: cwd, stateRoot: storageRoot }),
+    );
+    const absent = await runState(State.readState({ store }));
+    expect(absent).toEqual(Result.succeed(null));
+  });
+
+  test("round-trips through SQLite, rolls back failed transactions, isolates worktrees", async () => {
+    const storageRoot = await makeTempDir("state-store-");
+    const cwd = await makeTempDir("worktree-");
+    const otherWorkspace = await makeTempDir("other-worktree-");
+    const store = await runState(
+      State.resolveStore({ stateDir: cwd, stateRoot: storageRoot }),
+    );
+    const workspace = { store };
+
+    const original = successOf(
+      State.setField("task", "original", State.emptyState),
+    );
+    await runState(State.writeState(workspace, original));
+    const loaded = await runState(State.readState(workspace));
+    expect(
+      Result.isSuccess(loaded) && loaded.success !== null
+        ? State.stringifyState(loaded.success)
+        : null,
+    ).toBe(State.stringifyState(original));
+
+    const tx = await runState(
+      State.withStateTransaction(
+        workspace,
+        Effect.gen(function* () {
+          const changed = yield* Effect.sync(() =>
+            State.setField("task", "discarded", original),
+          );
+          if (Result.isFailure(changed)) {
+            throw new Error(changed.failure);
+          }
+          yield* State.writeState(workspace, changed.success);
+          yield* Effect.sync(() => {
+            throw new Error("rollback");
+          });
+          return undefined;
+        }),
+      ),
+    );
+    expect(Result.isFailure(tx)).toBe(true);
+
+    const unchanged = await runState(State.readState(workspace));
+    expect(
+      Result.isSuccess(unchanged) && unchanged.success !== null
+        ? State.stringifyState(unchanged.success)
+        : null,
+    ).toBe(State.stringifyState(original));
+
+    const otherStore = await runState(
+      State.resolveStore({ stateDir: otherWorkspace, stateRoot: storageRoot }),
+    );
+    await runState(
+      State.writeState(
+        { store: otherStore },
+        State.initState("2026-01-01T00:00:00Z"),
+      ),
+    );
+    const firstAfterOther = await runState(State.readState(workspace));
+    expect(
+      Result.isSuccess(firstAfterOther) && firstAfterOther.success !== null
+        ? State.stringifyState(firstAfterOther.success)
+        : null,
+    ).toBe(State.stringifyState(original));
+  });
+});
+
+describe("state job ledger", () => {
+  const ledgerState: State.State = {
+    ...State.initState("2026-10-16T12:00:00Z"),
+    jobs: [fullJob, openJob],
+  };
+
+  test("job entries survive stringify with driver-owned fields", () => {
+    expect(State.stringifyState(ledgerState)).toContain(
+      '"jobs":[{"id":"police-pass1","name":"Pass 1 structure review","step":"police","startedAt":"2026-10-16T12:00:00Z","deadline":"2026-10-16T12:10:00Z","finishedAt":"2026-10-16T12:07:41Z","outcome":"completed","verification":"reviewed 12 files"}',
+    );
+  });
+
+  test("job ledger round-trips", () => {
+    const roundTripped = successOf(
+      State.parseState(State.stringifyState(ledgerState)),
+    );
+    expect(roundTripped.jobs).toEqual(ledgerState.jobs);
+  });
+
+  test("empty job ledger stays absent", () => {
+    expect(State.stringifyState(State.emptyState)).not.toContain('"jobs"');
+  });
+
+  test("minimal unfinished job parses", () => {
+    const parsed = successOf(
+      State.parseState(
+        '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z"}]}',
+      ),
+    );
+    expect(parsed.jobs.map((job) => job.finished)).toEqual([null]);
+  });
+
+  test("an unfinished job's start must be canonical", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16 12:00:00Z"}]}',
+    );
+    expect(failureOf(parsed)).toBe(
+      "state: invalid timestamp '2026-10-16 12:00:00Z'",
+    );
+  });
+
+  test("job id is required", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z"}]}',
+    );
+    expect(failureOf(parsed)).toBe("state: field 'id' must be a string");
+  });
+
+  test("empty job id is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z"}]}',
+    );
+    expect(failureOf(parsed)).toBe("state: job id must be non-empty");
+  });
+
+  test("empty job name is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"","step":"police","startedAt":"2026-10-16T12:00:00Z"}]}',
+    );
+    expect(failureOf(parsed)).toBe("state: job name must be non-empty");
+  });
+
+  test("job step must come from the workflow vocabulary", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"reserch","startedAt":"2026-10-16T12:00:00Z"}]}',
+    );
+    expect(failureOf(parsed)).toBe("state: unknown step 'reserch'");
+  });
+
+  test("finishedAt without outcome is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z","finishedAt":"2026-10-16T12:01:00Z"}]}',
+    );
+    expect(failureOf(parsed)).toBe(
+      "state: job 'a' must record finishedAt and outcome together",
+    );
+  });
+
+  test("outcome without finishedAt is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z","outcome":"completed"}]}',
+    );
+    expect(failureOf(parsed)).toBe(
+      "state: job 'a' must record finishedAt and outcome together",
+    );
+  });
+
+  test("verification without a finished job is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z","verification":"orphan reason"}]}',
+    );
+    expect(failureOf(parsed)).toBe(
+      "state: job 'a' verification requires a finished job",
+    );
+  });
+
+  test("a finish before the start is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:05:00Z","finishedAt":"2026-10-16T12:01:00Z","outcome":"completed"}]}',
+    );
+    expect(failureOf(parsed)).toBe(
+      "state: job 'a' finishedAt '2026-10-16T12:01:00Z' precedes startedAt '2026-10-16T12:05:00Z'",
+    );
+  });
+
+  test("an unparsable finish timestamp is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z","finishedAt":"whenever","outcome":"completed"}]}',
+    );
+    expect(failureOf(parsed)).toBe("state: invalid timestamp 'whenever'");
+  });
+
+  test("unknown job outcome is rejected", () => {
+    const parsed = State.parseState(
+      '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z","finishedAt":"2026-10-16T12:01:00Z","outcome":"bananas"}]}',
+    );
+    expect(failureOf(parsed)).toBe("state: invalid job outcome 'bananas'");
+  });
+
+  test("ledger accepts up to the limit", () => {
+    const jobEntry = (index: number) =>
+      `{"id":"job${index}","name":"Job ${index}","step":"police","startedAt":"2026-10-16T12:00:00Z","finishedAt":"2026-10-16T12:01:00Z","outcome":"completed"}`;
+    const jobsJson = (indexes: number[]) =>
+      `{"jobs":[${indexes.map(jobEntry).join(",")}]}`;
+    const indexes = Array.from({ length: 32 }, (_, i) => i);
+    const atLimit = successOf(State.parseState(jobsJson(indexes)));
+    expect(atLimit.jobs.length).toBe(State.maxPersistedJobs);
+  });
+
+  test("parse rejects a ledger beyond the limit", () => {
+    const jobEntry = (index: number) =>
+      `{"id":"job${index}","name":"Job ${index}","step":"police","startedAt":"2026-10-16T12:00:00Z","finishedAt":"2026-10-16T12:01:00Z","outcome":"completed"}`;
+    const jobsJson = (indexes: number[]) =>
+      `{"jobs":[${indexes.map(jobEntry).join(",")}]}`;
+    const indexes = Array.from({ length: 33 }, (_, i) => i);
+    const parsed = State.parseState(jobsJson(indexes));
+    expect(failureOf(parsed)).toBe("state: job ledger limit (32) exceeded");
+  });
+
+  test("duplicate unfinished job ids are rejected at parse", () => {
+    const minimalJob =
+      '{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z"}';
+    const parsed = State.parseState(`{"jobs":[${minimalJob},${minimalJob}]}`);
+    expect(failureOf(parsed)).toBe("state: duplicate unfinished job id 'a'");
+  });
+
+  test("finished jobs may share an id", () => {
+    const finishedJob =
+      '{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z","finishedAt":"2026-10-16T12:01:00Z","outcome":"completed"}';
+    const shared = successOf(
+      State.parseState(`{"jobs":[${finishedJob},${finishedJob}]}`),
+    );
+    expect(shared.jobs.length).toBe(2);
+  });
+
+  test("set rejects a structured jobs value", () => {
+    const result = State.setField("jobs", [], State.emptyState);
+    expect(failureOf(result)).toBe(
+      "state: field 'jobs' is read-only — use job-start and job-end",
+    );
+  });
+
+  test("set rejects a string jobs value", () => {
+    const result = State.setField("jobs", "implement", State.emptyState);
+    expect(failureOf(result)).toBe(
+      "state: field 'jobs' is read-only — use job-start and job-end",
+    );
+  });
+
+  test("string jobs values are rejected read-only at setField", () => {
+    const json = successOf(Results.jsonValueFor("jobs", "implement"));
+    const result = State.setField("jobs", json, State.emptyState);
+    expect(failureOf(result)).toBe(
+      "state: field 'jobs' is read-only — use job-start and job-end",
+    );
+  });
+
+  test("jobs structured values reach the reserved-field guard", () => {
+    const result = Results.jsonValueFor("jobs", "[]");
+    expect(Result.isSuccess(result)).toBe(true);
+  });
+
+  test("append and resolve job lifecycle", () => {
+    const withOpen = successOf(State.appendJob(openJob, State.emptyState));
+    expect(withOpen.jobs.length).toBe(1);
+
+    const duplicate = State.appendJob(openJob, withOpen);
+    expect(failureOf(duplicate)).toBe(
+      "state: job 'police-pass2' already running",
+    );
+
+    const two = successOf(
+      State.appendJob({ ...openJob, id: "police-pass3" }, withOpen),
+    );
+    expect(two.jobs.length).toBe(2);
+
+    const finishedFiller: State.Job = {
+      ...openJob,
+      id: "done-filler",
+      finished: {
+        finishedAt: "2026-10-16T12:05:00Z",
+        outcome: "completed",
+        verification: null,
+      },
+    };
+    const fillCount = State.maxPersistedJobs - two.jobs.length;
+    const atLimit: State.State = {
+      ...two,
+      jobs: [
+        ...two.jobs,
+        ...Array.from({ length: fillCount }, () => finishedFiller),
+      ],
+    };
+    expect(atLimit.jobs.length).toBe(State.maxPersistedJobs);
+
+    // A full ledger of finished history yields its oldest entry so
+    // job-start keeps working; live unfinished jobs are never pruned.
+    const pruned = successOf(
+      State.appendJob({ ...openJob, id: "one-too-many" }, atLimit),
+    );
+    expect(pruned.jobs.length).toBe(State.maxPersistedJobs);
+    expect(
+      pruned.jobs.filter((job) => !State.jobFinished(job)).map((job) => job.id),
+    ).toEqual(["police-pass2", "police-pass3", "one-too-many"]);
+    expect(pruned.jobs.filter((job) => job.id === "done-filler").length).toBe(
+      State.maxPersistedJobs - 3,
+    );
+    expect(pruned.jobs.slice(-1).map((job) => job.id)).toEqual([
+      "one-too-many",
+    ]);
+
+    // All 32 entries unfinished: nothing may be pruned, so the bound holds.
+    const fullOpen: State.State = {
+      ...two,
+      jobs: Array.from({ length: State.maxPersistedJobs }, () => ({
+        ...openJob,
+        id: "still-open",
+      })),
+    };
+    const refused = State.appendJob(
+      { ...openJob, id: "one-too-many" },
+      fullOpen,
+    );
+    expect(failureOf(refused)).toBe("state: job ledger limit (32) reached");
+
+    const unknown = State.resolveJob(
+      "ghost",
+      "failed",
+      null,
+      "2026-10-16T12:05:00Z",
+      withOpen,
+    );
+    expect(failureOf(unknown)).toBe("state: no unfinished job 'ghost'");
+
+    const resolved = successOf(
+      State.resolveJob(
+        "police-pass2",
+        "escalated",
+        "escalated to owner",
+        "2026-10-16T12:05:00Z",
+        withOpen,
+      ),
+    );
+    const ended = resolved.jobs[0];
+    expect(ended).toBeDefined();
+    expect(ended?.finished).toEqual({
+      finishedAt: "2026-10-16T12:05:00Z",
+      outcome: "escalated",
+      verification: "escalated to owner",
+    });
+
+    const twice = State.resolveJob(
+      "police-pass2",
+      "completed",
+      null,
+      "2026-10-16T12:06:00Z",
+      resolved,
+    );
+    expect(failureOf(twice)).toBe("state: no unfinished job 'police-pass2'");
+  });
+});
+
+describe("do-driver job command parsing", () => {
+  test("job-start parses without a budget", () => {
+    const parsed = Ops.parseDriverOp(["job-start", "p1", "Pass 1", "police"]);
+    expect(Result.isSuccess(parsed)).toBe(true);
+    if (Result.isSuccess(parsed)) {
+      expect(parsed.success._tag).toBe("DriverJobStart");
+      if (parsed.success._tag === "DriverJobStart") {
+        expect(parsed.success.id).toBe("p1");
+        expect(parsed.success.name).toBe("Pass 1");
+        expect(parsed.success.step).toBe("police");
+        expect(parsed.success.budgetMinutes).toBeNull();
+      }
+    }
+  });
+
+  test("budgetMinutes parses", () => {
+    const parsed = Ops.parseDriverOp([
+      "job-start",
+      "p1",
+      "Pass 1",
+      "police",
+      "10",
+    ]);
+    expect(Result.isSuccess(parsed)).toBe(true);
+    if (Result.isSuccess(parsed)) {
+      expect(parsed.success._tag).toBe("DriverJobStart");
+      if (parsed.success._tag === "DriverJobStart") {
+        expect(parsed.success.budgetMinutes).toBe(10);
+      }
+    }
+  });
+
+  for (const text of ["0", "121", "12.5", "abc"]) {
+    test(`budgetMinutes rejects ${text}`, () => {
+      const parsed = Ops.parseDriverOp([
+        "job-start",
+        "p1",
+        "Pass",
+        "police",
+        text,
+      ]);
+      expect(Result.isFailure(parsed)).toBe(true);
+      if (Result.isFailure(parsed)) {
+        expect(parsed.failure.message).toBe(
+          "job-start: budgetMinutes must be an integer between 1 and 120",
+        );
+      }
+    });
+  }
+
+  test("job-start requires an id", () => {
+    const parsed = Ops.parseDriverOp(["job-start", "", "Pass", "police"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.message).toBe("id required");
+    }
+  });
+
+  test("job-start requires a name", () => {
+    const parsed = Ops.parseDriverOp(["job-start", "p1", "", "police"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.message).toBe("name required");
+    }
+  });
+
+  test("job-start validates the step vocabulary", () => {
+    const parsed = Ops.parseDriverOp(["job-start", "p1", "Pass", "reserch"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.code).toBe(2);
+    }
+  });
+
+  test("job-end parses a bare outcome", () => {
+    const parsed = Ops.parseDriverOp(["job-end", "p1", "completed"]);
+    expect(Result.isSuccess(parsed)).toBe(true);
+    if (Result.isSuccess(parsed)) {
+      expect(parsed.success._tag).toBe("DriverJobEnd");
+      if (parsed.success._tag === "DriverJobEnd") {
+        expect(parsed.success.id).toBe("p1");
+        expect(parsed.success.outcome).toBe("completed");
+        expect(parsed.success.verification).toBeNull();
+      }
+    }
+  });
+
+  test("job-end keeps the verification", () => {
+    const parsed = Ops.parseDriverOp([
+      "job-end",
+      "p1",
+      "escalated",
+      "specs verified",
+    ]);
+    expect(Result.isSuccess(parsed)).toBe(true);
+    if (Result.isSuccess(parsed)) {
+      expect(parsed.success._tag).toBe("DriverJobEnd");
+      if (parsed.success._tag === "DriverJobEnd") {
+        expect(parsed.success.outcome).toBe("escalated");
+        expect(parsed.success.verification).toBe("specs verified");
+      }
+    }
+  });
+
+  test("job-end accepts cancelled", () => {
+    const parsed = Ops.parseDriverOp(["job-end", "p1", "cancelled"]);
+    expect(Result.isSuccess(parsed)).toBe(true);
+    if (Result.isSuccess(parsed)) {
+      expect(parsed.success._tag).toBe("DriverJobEnd");
+      if (parsed.success._tag === "DriverJobEnd") {
+        expect(parsed.success.outcome).toBe("cancelled");
+      }
+    }
+  });
+
+  test("job-end accepts failed", () => {
+    const parsed = Ops.parseDriverOp(["job-end", "p1", "failed"]);
+    expect(Result.isSuccess(parsed)).toBe(true);
+    if (Result.isSuccess(parsed)) {
+      expect(parsed.success._tag).toBe("DriverJobEnd");
+      if (parsed.success._tag === "DriverJobEnd") {
+        expect(parsed.success.outcome).toBe("failed");
+      }
+    }
+  });
+
+  test("job-end validates the outcome", () => {
+    const parsed = Ops.parseDriverOp(["job-end", "p1", "finished"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.message).toBe(
+        "do-driver: invalid outcome 'finished' (completed|failed|cancelled|escalated)",
+      );
+    }
+  });
+
+  test("job-end requires an outcome", () => {
+    const parsed = Ops.parseDriverOp(["job-end", "p1"]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.message).toBe(
+        "outcome required (completed|failed|cancelled|escalated)",
+      );
+    }
+  });
+
+  test("job-start rejects a trailing operand", () => {
+    const parsed = Ops.parseDriverOp([
+      "job-start",
+      "p1",
+      "Pass",
+      "police",
+      "10",
+      "20",
+    ]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.code).toBe(1);
+      expect(parsed.failure.message).toBe("job-start: unexpected operand '20'");
+    }
+  });
+
+  test("job-end rejects a trailing operand", () => {
+    const parsed = Ops.parseDriverOp([
+      "job-end",
+      "p1",
+      "escalated",
+      "specs verified",
+      "surplus",
+    ]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.code).toBe(1);
+      expect(parsed.failure.message).toBe(
+        "job-end: unexpected operand 'surplus'",
+      );
+    }
+  });
+
+  test("job-start rejects an empty trailing operand", () => {
+    const parsed = Ops.parseDriverOp([
+      "job-start",
+      "p1",
+      "Pass",
+      "police",
+      "10",
+      "",
+    ]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.code).toBe(1);
+      expect(parsed.failure.message).toBe("job-start: unexpected operand ''");
+    }
+  });
+
+  test("job-end rejects an empty trailing operand", () => {
+    const parsed = Ops.parseDriverOp([
+      "job-end",
+      "p1",
+      "escalated",
+      "specs verified",
+      "",
+    ]);
+    expect(Result.isFailure(parsed)).toBe(true);
+    if (Result.isFailure(parsed)) {
+      expect(parsed.failure.code).toBe(1);
+      expect(parsed.failure.message).toBe("job-end: unexpected operand ''");
+    }
+  });
+});

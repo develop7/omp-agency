@@ -1,6 +1,6 @@
 # nickel-vm
 
-`nickel-vm` is the in-process Nickel evaluator used by Agency's `/do` workflow. It is compiled to WebAssembly and loaded by Node.js through the generated `wasm-bindgen` glue. Both the OMP workflow tool and the PureScript CLI use the same Node runtime adapter; neither starts a system `nickel` executable.
+`nickel-vm` is the in-process Nickel evaluator used by Agency's `/do` workflow. It is compiled to WebAssembly and loaded by Node.js through the generated `wasm-bindgen` glue. Both the OMP workflow tool and the CLI use the same Node runtime adapter; neither starts a system `nickel` executable.
 
 ## Workflow runtime
 

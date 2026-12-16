@@ -14,7 +14,7 @@ teardown() {
 
 # Helper: run do-results and capture stdout + exit code
 run_dr() {
-  run node "$REPO_ROOT/pure/dist/agency-do.js" do-results "$@"
+  run node "$REPO_ROOT/dist/agency-do.js" do-results "$@"
 }
 
 @test "init creates a snapshot with correct fields" {
@@ -46,7 +46,7 @@ run_dr() {
 # Helper: run do-driver — the command that creates live jobs, used here to
 # build the ledger fixture the legacy init guard must refuse to destroy.
 run_dd() {
-  run node "$REPO_ROOT/pure/dist/agency-do.js" do-driver "$@"
+  run node "$REPO_ROOT/dist/agency-do.js" do-driver "$@"
 }
 
 @test "init refuses to reset the state while a job is unfinished" {

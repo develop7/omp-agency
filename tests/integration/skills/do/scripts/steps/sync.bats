@@ -26,7 +26,7 @@ teardown() {
 }
 
 run_sync() {
-  run node "$REPO_ROOT/pure/dist/agency-do.js" sync "$@"
+  run node "$REPO_ROOT/dist/agency-do.js" sync "$@"
 }
 
 @test "sync with noVcs=true skips VCS resolution outside a repository" {
@@ -160,7 +160,7 @@ exec "$REAL_JJ" "$@"
 SH
   chmod +x "$TEST_DIR/bin/jj"
 
-  run env REAL_JJ="$real_jj" JJ_FETCH_LOG="$TEST_DIR/fetch-argv.log" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/pure/dist/agency-do.js" sync false
+  run env REAL_JJ="$real_jj" JJ_FETCH_LOG="$TEST_DIR/fetch-argv.log" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/dist/agency-do.js" sync false
   [ "$status" -eq 0 ]
   [[ $output == *"vcs=jj"* ]]
   run state_jq -r '.steps[0].verification'
@@ -185,10 +185,10 @@ SH
   jj bookmark create known-feature -r @ >/dev/null 2>&1
   jj git push --remote origin --bookmark known-feature >/dev/null 2>&1
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" sync false
+  run node "$REPO_ROOT/dist/agency-do.js" sync false
   [ "$status" -eq 0 ]
   [[ $output == *"branch=known-feature"* ]]
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-revision
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-revision
   [ "$status" -eq 0 ]
   [ "$output" = "known-feature" ]
 }
