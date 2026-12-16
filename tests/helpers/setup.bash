@@ -41,9 +41,9 @@ TOML
 # read the store only through the public `do-driver state` operation, and
 # touch the SQLite file directly only to inject a corrupt payload.
 
-# The PureScript CLI bundle under test (AGENCY_DO_BIN overrides the build).
+# The agency-do CLI bundle under test (AGENCY_DO_BIN overrides the build).
 agency_do() {
-  node "${AGENCY_DO_BIN:-$REPO_ROOT/pure/dist/agency-do.js}" "$@"
+  node "${AGENCY_DO_BIN:-$REPO_ROOT/dist/agency-do.js}" "$@"
 }
 
 # Canonical workflow state JSON. Fails when no snapshot exists yet.

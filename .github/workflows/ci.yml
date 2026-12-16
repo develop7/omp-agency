@@ -40,7 +40,7 @@ jobs:
         with:
           name: built-runtime
           path: |
-            pure/dist
+            dist
             nickel-vm/dist
           if-no-files-found: error
 
@@ -128,11 +128,11 @@ jobs:
         with:
           name: built-runtime
           # Artifact paths are rooted at the repo, so package-runtime finds
-          # pure/dist/agency-api.js and nickel-vm/dist/* exactly where the
+          # dist/agency-api.js and nickel-vm/dist/* exactly where the
           # build left them.
           path: .
       # `just build` also regenerated the workflow vocabulary that packaging
-      # copies; keep that regeneration without the PureScript rebuild.
+      # copies; keep that regeneration without rebuilding the bundles.
       - name: Generate workflow vocabulary
         run: nix develop --accept-flake-config -c just workflow-vocabulary
       - name: Stage runtime package

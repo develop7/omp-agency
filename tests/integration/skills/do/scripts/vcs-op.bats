@@ -27,13 +27,13 @@ teardown() {
 # ─── detect ───────────────────────────────────────────────────────────
 
 @test "detect returns git in a git repo" {
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op detect
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op detect
   [ "$status" -eq 0 ]
   [ "$output" = "git" ]
 }
 
 @test "detect honors VCS_OVERRIDE" {
-  VCS_OVERRIDE=jj run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op detect
+  VCS_OVERRIDE=jj run node "$REPO_ROOT/dist/agency-do.js" vcs-op detect
   [ "$status" -eq 0 ]
   [ "$output" = "jj" ]
 }
@@ -41,7 +41,7 @@ teardown() {
 @test "detect returns unknown outside any repo" {
   mkdir "$TEST_DIR/no-vcs"
   cd "$TEST_DIR/no-vcs"
-  VCS_OVERRIDE= run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op detect
+  VCS_OVERRIDE= run node "$REPO_ROOT/dist/agency-do.js" vcs-op detect
   [ "$status" -eq 0 ]
   [ "$output" = "unknown" ]
 }
@@ -51,7 +51,7 @@ teardown() {
 @test "dirty reports clean for a clean Git tree" {
   mk_initial_commit
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op dirty
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op dirty
   [ "$status" -eq 0 ]
   [ "$output" = "clean" ]
 }
@@ -60,7 +60,7 @@ teardown() {
   mk_initial_commit
   echo "changed" >file.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op dirty
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op dirty
   [ "$status" -eq 0 ]
   [ "$output" = "dirty" ]
 }
@@ -68,7 +68,7 @@ teardown() {
 @test "dirty reports no-vcs outside a repository" {
   no_vcs_dir="$(mktemp -d)"
   cd "$no_vcs_dir"
-  VCS_OVERRIDE= run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op dirty
+  VCS_OVERRIDE= run node "$REPO_ROOT/dist/agency-do.js" vcs-op dirty
   [ "$status" -eq 0 ]
   [ "$output" = "no-vcs" ]
 }
@@ -76,7 +76,7 @@ teardown() {
 @test "dirty preserves inspection failure for forced Git outside any repository" {
   no_vcs_dir="$(mktemp -d)"
   cd "$no_vcs_dir"
-  run env VCS_OVERRIDE=git node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op dirty
+  run env VCS_OVERRIDE=git node "$REPO_ROOT/dist/agency-do.js" vcs-op dirty
   [ "$status" -ne 0 ]
   [[ $output == *"fatal"* || $output == *"not a git repository"* ]]
 }
@@ -93,7 +93,7 @@ teardown() {
   echo "nested" >nested/untracked.txt
   rm deleted.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op working-copy-status
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op working-copy-status
   [ "$status" -eq 0 ]
   [[ $output == *"staged.txt"* ]]
   [[ $output == *"untracked.txt"* ]]
@@ -104,11 +104,11 @@ teardown() {
 @test "jj: working-copy-status detects dirty files in @ without a base" {
   jj git init
 
-  run env VCS_OVERRIDE=jj node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op working-copy-status
+  run env VCS_OVERRIDE=jj node "$REPO_ROOT/dist/agency-do.js" vcs-op working-copy-status
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   echo "changed" >jj-change.txt
-  run env VCS_OVERRIDE=jj node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op working-copy-status
+  run env VCS_OVERRIDE=jj node "$REPO_ROOT/dist/agency-do.js" vcs-op working-copy-status
   [ "$status" -eq 0 ]
   [[ $output == *"jj-change.txt"* ]]
 }
@@ -130,7 +130,7 @@ exec "$REAL_GIT" "$@"
 SH
   chmod +x "$TEST_DIR/bin/git"
 
-  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op fast-forward-if-safe
+  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/dist/agency-do.js" vcs-op fast-forward-if-safe
   [ "$status" -eq 72 ]
   [[ $output == *"forced rev-list failure"* ]]
 }
@@ -152,7 +152,7 @@ exec "$REAL_GIT" "$@"
 SH
   chmod +x "$TEST_DIR/bin/git"
 
-  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op fast-forward-if-safe
+  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/dist/agency-do.js" vcs-op fast-forward-if-safe
   [ "$status" -ne 0 ]
   [[ $output == *"unable to parse git rev-list counts"* ]]
   [[ $output == *"not-a-count"* ]]
@@ -175,7 +175,7 @@ exec "$REAL_GIT" "$@"
 SH
   chmod +x "$TEST_DIR/bin/git"
 
-  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op fast-forward-if-safe
+  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/dist/agency-do.js" vcs-op fast-forward-if-safe
   [ "$status" -eq 73 ]
   [[ $output == *"forced upstream failure"* ]]
 }
@@ -186,7 +186,7 @@ SH
   mk_initial_commit
   git checkout -q -b feature-x
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-revision
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-revision
   [ "$status" -eq 0 ]
   [ "$output" = "feature-x" ]
 }
@@ -197,7 +197,7 @@ SH
   mk_initial_commit
   sha=$(git rev-parse HEAD)
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-commit-sha
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-commit-sha
   [ "$status" -eq 0 ]
   [ "$output" = "$sha" ]
 }
@@ -210,7 +210,7 @@ SH
   jj new >/dev/null 2>&1
   expected="$(jj log --revision feature --no-graph --template commit_id)"
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-commit-sha
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-commit-sha
   [ "$status" -eq 0 ]
   [ "$output" = "$expected" ]
 }
@@ -223,7 +223,7 @@ SH
   jj new >/dev/null 2>&1
   expected="$(jj log --revision @- --no-graph --template commit_id)"
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-commit-sha
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-commit-sha
   [ "$status" -eq 0 ]
   [ "$output" = "$expected" ]
 }
@@ -232,7 +232,7 @@ SH
   command -v jj >/dev/null || skip "jj not installed"
   jj git init 2>/dev/null || skip "jj git init failed"
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-commit-sha
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-commit-sha
   [ "$status" -eq 1 ]
   [[ $output != *0000* ]]
 }
@@ -242,13 +242,13 @@ SH
   jj git init 2>/dev/null || skip "jj git init failed"
   jj commit -m "initial" >/dev/null 2>&1
 
-  node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-commit-sha >"$TEST_DIR/fallback.out" 2>/dev/null
+  node "$REPO_ROOT/dist/agency-do.js" vcs-op head-commit-sha >"$TEST_DIR/fallback.out" 2>/dev/null
   jj log --revision @- --no-graph --template 'commit_id ++ "\n"' >"$TEST_DIR/expected.fallback"
   cmp "$TEST_DIR/expected.fallback" "$TEST_DIR/fallback.out"
 
   jj bookmark create main >/dev/null 2>&1
   jj new >/dev/null 2>&1
-  node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-commit-sha >"$TEST_DIR/bookmark.out" 2>/dev/null
+  node "$REPO_ROOT/dist/agency-do.js" vcs-op head-commit-sha >"$TEST_DIR/bookmark.out" 2>/dev/null
   jj log --revision main --no-graph --template 'commit_id ++ "\n"' >"$TEST_DIR/expected.bookmark"
   cmp "$TEST_DIR/expected.bookmark" "$TEST_DIR/bookmark.out"
 }
@@ -257,13 +257,13 @@ SH
   # A git-only repo: the setup() fixture is already git (no .jj directory
   # exists unless a jj test created one), so detection must report git —
   # a detection regression fails here, it never silently skips.
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op detect
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op detect
   [ "$status" -eq 0 ]
   [ "$output" = "git" ]
   mk_initial_commit
 
   git_out="$TEST_DIR/git.out"
-  node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-commit-sha >"$git_out" 2>/dev/null
+  node "$REPO_ROOT/dist/agency-do.js" vcs-op head-commit-sha >"$git_out" 2>/dev/null
   git rev-parse HEAD >"$TEST_DIR/expected.git"
   cmp "$TEST_DIR/expected.git" "$git_out"
   [ "$(wc -c <"$git_out")" -eq 41 ]
@@ -274,7 +274,7 @@ SH
   jj git init 2>/dev/null || skip "jj git init failed"
   rm -rf .jj/repo/index
 
-  run --separate-stderr node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op current-branch
+  run --separate-stderr node "$REPO_ROOT/dist/agency-do.js" vcs-op current-branch
   [ "$status" -ne 0 ]
   [[ $stderr == *"The repository appears broken"* ]]
 }
@@ -286,10 +286,10 @@ SH
   jj bookmark create main >/dev/null 2>&1
   jj new >/dev/null 2>&1
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-revision
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-revision
   [ "$status" -eq 0 ]
   [ "$output" = "main" ]
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op current-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op current-branch
   [ "$status" -eq 0 ]
   [ "$output" = "main" ]
 }
@@ -301,10 +301,10 @@ SH
   jj bookmark create feature >/dev/null 2>&1
   jj new >/dev/null 2>&1
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-revision
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-revision
   [ "$status" -eq 0 ]
   [ "$output" = "feature" ]
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op current-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op current-branch
   [ "$status" -eq 0 ]
   [ "$output" = "feature" ]
 }
@@ -313,10 +313,10 @@ SH
   command -v jj >/dev/null || skip "jj not installed"
   jj git init 2>/dev/null || skip "jj git init failed"
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-revision
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-revision
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op current-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op current-branch
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
 }
@@ -326,7 +326,7 @@ SH
 @test "default-branch returns master when origin/HEAD is unset" {
   mk_initial_commit
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op default-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op default-branch
   [ "$status" -eq 0 ]
   [ "$output" = "master" ]
 }
@@ -337,7 +337,7 @@ SH
   git update-ref refs/remotes/origin/main HEAD
   git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op default-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op default-branch
   [ "$status" -eq 0 ]
   [ "$output" = "main" ]
 }
@@ -346,7 +346,7 @@ SH
   mk_initial_commit
   git update-ref refs/remotes/origin/main HEAD
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op default-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op default-branch
   [ "$status" -eq 0 ]
   [ "$output" = "main" ]
 }
@@ -356,7 +356,7 @@ SH
   jj git init 2>/dev/null || skip "jj git init failed"
   jj bookmark create master -r @
 
-  VCS_OVERRIDE=jj run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op default-branch
+  VCS_OVERRIDE=jj run node "$REPO_ROOT/dist/agency-do.js" vcs-op default-branch
   [ "$status" -eq 0 ]
   [ "$output" = "master" ]
 }
@@ -376,7 +376,7 @@ exec "$REAL_JJ" "$@"
 SH
   chmod +x "$TEST_DIR/bin/jj"
 
-  run env REAL_JJ="$real_jj" PATH="$TEST_DIR/bin:$PATH" VCS_OVERRIDE=jj node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op default-branch
+  run env REAL_JJ="$real_jj" PATH="$TEST_DIR/bin:$PATH" VCS_OVERRIDE=jj node "$REPO_ROOT/dist/agency-do.js" vcs-op default-branch
   [ "$status" -ne 0 ]
   [[ $output == *"forced jj revision failure"* ]]
 }
@@ -395,7 +395,7 @@ exec "$REAL_GIT" "$@"
 SH
   chmod +x "$TEST_DIR/bin/git"
 
-  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op default-branch
+  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/dist/agency-do.js" vcs-op default-branch
   [ "$status" -ne 0 ]
   [[ $output == *"forced show-ref failure"* ]]
 }
@@ -415,7 +415,7 @@ exec "$REAL_GIT" "$@"
 SH
   chmod +x "$TEST_DIR/bin/git"
 
-  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature
+  run env REAL_GIT="$real_git" PATH="$TEST_DIR/bin:$PATH" node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature
   [ "$status" -ne 0 ]
   [[ $output == *"forced show-ref failure"* ]]
 }
@@ -428,7 +428,7 @@ SH
 
   # base is persisted workflow state (set by sync); branch takes only <name>.
   seed_base master
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feat-test
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feat-test
   [ "$status" -eq 0 ]
 
   git rev-parse --verify feat-test
@@ -440,7 +440,7 @@ SH
   mk_initial_commit
   seed_base master
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch local-base-feature
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch local-base-feature
   [ "$status" -eq 0 ]
   run git rev-parse --abbrev-ref HEAD
   [ "$output" = "local-base-feature" ]
@@ -452,7 +452,7 @@ SH
   mk_initial_commit
   echo "world" >file2.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add file2" file2.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add file2" file2.txt
   [ "$status" -eq 0 ]
 
   run git log -1 --oneline
@@ -466,7 +466,7 @@ SH
   mk_initial_commit
   echo "world" >file2.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add file2"
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add file2"
   [ "$status" -eq 1 ]
   [[ $output == *"at least one file required"* ]]
 }
@@ -476,7 +476,7 @@ SH
   seed_base master
   state_before="$(driver_state)"
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: invalid file" nonexistent.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: invalid file" nonexistent.txt
   [ "$status" -eq 1 ]
   [[ $output == *"not dirty"* ]]
   [[ $output == *"nonexistent.txt"* ]]
@@ -487,7 +487,7 @@ SH
   mk_initial_commit
   echo "world" >file2.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add file2" file2.txt nonexistent.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add file2" file2.txt nonexistent.txt
   [ "$status" -eq 1 ]
   [[ $output == *"not dirty"* ]]
   [[ $output == *"nonexistent.txt"* ]]
@@ -498,7 +498,7 @@ SH
   echo "related" >feature.txt
   echo "unrelated" >notes.md
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt
   [ "$status" -eq 0 ]
 
   # feature.txt is committed
@@ -515,7 +515,7 @@ SH
   echo "already staged" >staged.md
   git add staged.md
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: isolated index" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: isolated index" feature.txt
   [ "$status" -eq 0 ]
   git cat-file -e HEAD:feature.txt
   ! git cat-file -e HEAD:staged.md
@@ -530,7 +530,7 @@ SH
   git push -q -u origin feature 2>/dev/null
   echo "fix" >fix.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op fix-commit "fix: something" fix.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op fix-commit "fix: something" fix.txt
   [ "$status" -eq 0 ]
 
   run git log -1 --oneline
@@ -545,7 +545,7 @@ SH
 @test "log-head returns one-line log of HEAD" {
   mk_initial_commit
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op log-head
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op log-head
   [ "$status" -eq 0 ]
   [[ $output == *"initial"* ]]
 }
@@ -558,7 +558,7 @@ SH
   jj describe -m initial @- >/dev/null 2>&1
   expected="$(jj log -r '@-' --no-graph --limit 1 --template 'separate(" ", commit_id.shortest(8), change_id.shortest(8), description.first_line())')"
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op log-head
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op log-head
   [ "$status" -eq 0 ]
   [ "$output" = "$expected" ]
 }
@@ -576,7 +576,7 @@ SH
 
   # base (master) comes from persisted workflow state, not a positional arg.
   seed_base master
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op log-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op log-range
   [ "$status" -eq 0 ]
   [[ $output == *"add file2"* ]]
   [[ $output != *"initial"* ]]
@@ -594,7 +594,7 @@ SH
   git commit -q -m "add file2"
 
   seed_base master
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-names
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-names
   [ "$status" -eq 0 ]
   [[ $output == *"file2.txt"* ]]
 }
@@ -606,7 +606,7 @@ SH
   git branch feat-x
   seed_base feat-x
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op base
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op base
   [ "$status" -eq 0 ]
   [ "$output" = "feat-x" ]
 }
@@ -617,7 +617,7 @@ SH
   mk_initial_commit
   git checkout -q -b feature-y
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op current-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op current-branch
   [ "$status" -eq 0 ]
   [ "$output" = "feature-y" ]
 }
@@ -625,7 +625,7 @@ SH
 # ─── error paths ──────────────────────────────────────────────────────
 
 @test "unknown operation errors with available ops list" {
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op frobnicate
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op frobnicate
   [ "$status" -eq 1 ]
   [[ $output == *"unknown operation 'frobnicate'"* ]]
   [[ $output == *"Available:"* ]]
@@ -634,7 +634,7 @@ SH
 @test "no-VCS operations exit 1 with message" {
   mkdir "$TEST_DIR/no-vcs"
   cd "$TEST_DIR/no-vcs"
-  VCS_OVERRIDE= run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op fetch
+  VCS_OVERRIDE= run node "$REPO_ROOT/dist/agency-do.js" vcs-op fetch
   [ "$status" -eq 1 ]
   [[ $output == *"no VCS detected"* ]]
 }
@@ -645,7 +645,7 @@ SH
   command -v jj >/dev/null || skip "jj not installed"
   jj git init --colocate 2>/dev/null || skip "jj git init failed"
 
-  VCS_OVERRIDE= run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op detect
+  VCS_OVERRIDE= run node "$REPO_ROOT/dist/agency-do.js" vcs-op detect
   [ "$status" -eq 0 ]
   [[ $output == "jj" ]]
 }
@@ -669,7 +669,7 @@ SH
   echo feature-test >feature_test.txt
   echo junk >notes.md
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt feature_test.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt feature_test.txt
   [ "$status" -eq 0 ]
 
   # @- (the committed feature change) should have only feature files.
@@ -700,7 +700,7 @@ SH
   echo feature-test >feature_test.txt
 
   # All changed files passed — no split needed
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt feature_test.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt feature_test.txt
   [ "$status" -eq 0 ]
 
   # @- should have both files. Diff from @-- (base) to @- (feature commit).
@@ -719,7 +719,7 @@ SH
   jj new
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature"
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature"
   [ "$status" -eq 1 ]
   [[ $output == *"at least one file required"* ]]
 }
@@ -734,7 +734,7 @@ SH
   jj new
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt nonexistent.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt nonexistent.txt
   [ "$status" -eq 1 ]
   [[ $output == *"not dirty"* ]]
   [[ $output == *"nonexistent.txt"* ]]
@@ -755,7 +755,7 @@ SH
   echo more >>README.md
 
   # ./ prefix must not cause "not dirty" false negative (#13)
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" ./feature.txt ./README.md
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" ./feature.txt ./README.md
   [ "$status" -eq 0 ]
 
   run jj diff --from @-- --to @- --name-only
@@ -778,7 +778,7 @@ SH
 
   local abs
   abs="$(pwd)/feature.txt"
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" "$abs"
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" "$abs"
   [ "$status" -eq 0 ]
 }
 
@@ -800,7 +800,7 @@ SH
 
   # Commit feature.txt with ./ prefix while notes.md is also dirty.
   # feature.txt must land in the feature commit, NOT be split as "unrelated".
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" ./feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" ./feature.txt
   [ "$status" -eq 0 ]
 
   # @- is the feature commit; @-- is base. Only feature.txt should be there.
@@ -829,15 +829,15 @@ SH
   echo feature >feature.txt
 
   # Work is in @ (uncommitted); @- is main (the base).
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-range
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-names
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-names
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op new-files
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op new-files
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
 }
@@ -865,16 +865,16 @@ SH
   jj new main
   jj bookmark create feature -r @
   echo feature >feature.txt
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt
   [ "$status" -eq 0 ]
 
   # main stays on the base commit; @ is now empty; feature is @-.
   # diff-range must still show feature.txt via the @ target.
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-range
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op log-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op log-range
   [ "$status" -eq 0 ]
   [[ $output == *"feat: add feature"* ]]
 }
@@ -894,7 +894,7 @@ SH
 
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-range
   [ "$status" -ne 0 ]
 }
 
@@ -905,18 +905,18 @@ SH
   mk_remote_fixture
   seed_base master
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch '-lead-dash'
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch '-lead-dash'
   [ "$status" -eq 1 ]
   [[ $output == *"invalid branch name '-lead-dash'"* ]]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch 'foo;touch-pwned'
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch 'foo;touch-pwned'
   [ "$status" -eq 1 ]
   [[ $output == *"invalid branch name 'foo;touch-pwned'"* ]]
   ! git show-ref --verify --quiet 'refs/heads/foo;touch-pwned'
 }
 
 @test "default-branch refuses to guess when no verified branch exists" {
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op default-branch
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op default-branch
   [ "$status" -eq 1 ]
   [[ $output == *"unable to resolve default branch"* ]]
 }
@@ -935,15 +935,15 @@ SH
   jj git fetch --remote origin
   seed_base main
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature-remote-base
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature-remote-base
   [ "$status" -eq 0 ]
   echo feature >feature.txt
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: remote base" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: remote base" feature.txt
   [ "$status" -eq 0 ]
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-names
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-names
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op log-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op log-range
   [ "$status" -eq 0 ]
   [[ $output == *"feat: remote base"* ]]
 }
@@ -965,7 +965,7 @@ SH
   jj new
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-names
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-names
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
 }
@@ -982,7 +982,7 @@ SH
   jj new main
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature-picked-up
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature-picked-up
   [ "$status" -eq 0 ]
 
   # The bookmark attaches to the change carrying the picked-up work...
@@ -991,7 +991,7 @@ SH
   [[ $output == *"feature.txt"* ]]
   # ...the working copy keeps the work, and head-revision sees the branch.
   [ -f feature.txt ]
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op head-revision
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op head-revision
   [ "$status" -eq 0 ]
   [ "$output" = "feature-picked-up" ]
 }
@@ -1011,7 +1011,7 @@ SH
   jj new
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature-off-base
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature-off-base
   [ "$status" -ne 0 ]
   [[ $output == *"not stacked"* ]]
   run jj bookmark list --template 'name ++ "\n"'
@@ -1028,7 +1028,7 @@ SH
   jj bookmark create main -r @
   seed_base main
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature-at-base
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature-at-base
   [ "$status" -ne 0 ]
   [[ $output == *"base revision"* ]]
   run jj bookmark list --template 'name ++ "\n"'
@@ -1043,14 +1043,14 @@ SH
   jj describe -m "base"
   jj bookmark create main -r @
   seed_base main
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature-safe-bookmark
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature-safe-bookmark
   [ "$status" -eq 0 ]
   state_before="$(driver_state)"
   main_before="$(jj log --revision main --no-graph --template commit_id)"
 
   echo feature >feature.txt
   echo unrelated >unrelated.txt
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: keep trunk" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: keep trunk" feature.txt
   [ "$status" -eq 0 ]
   [ "$(driver_state)" = "$state_before" ]
   [ "$(jj log --revision main --no-graph --template commit_id)" = "$main_before" ]
@@ -1066,12 +1066,12 @@ SH
   jj describe -m "base"
   jj bookmark create main -r @
   seed_base main
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature-dash-arguments
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature-dash-arguments
   [ "$status" -eq 0 ]
 
   echo feature >feature.txt
   echo unrelated >-dash-unrelated
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "-fix: argument safety" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "-fix: argument safety" feature.txt
   [ "$status" -eq 0 ]
   run jj log --revision @- --no-graph --template 'description.first_line()'
   [ "$output" = "-fix: argument safety" ]
@@ -1095,7 +1095,7 @@ SH
   jj new main
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: must have bookmark" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: must have bookmark" feature.txt
   [ "$status" -eq 1 ]
   [ "$(jj log --revision main --no-graph --template commit_id)" = "$main_before" ]
 }
@@ -1114,11 +1114,11 @@ SH
   jj bookmark create feature -r @
 
   # The #87 shape: an initialized followup run with no prior base to inherit.
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver init --from=followup "follow-up run"
+  node "$REPO_ROOT/dist/agency-do.js" do-driver init --from=followup "follow-up run"
 
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: add feature" feature.txt
   [ "$status" -ne 0 ]
   [[ $output == *"workflow state resolved no base"* ]]
   [[ $output == *'op: "set", field: "base"'* ]]
@@ -1138,17 +1138,17 @@ SH
 
   # A finished run whose base was resolved to main (hand-set via `set base`
   # here; sync persists the same 'base' field), then a followup on top of it.
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver init "first run"
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver set base main
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver start done
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver end passed "verified"
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver init --from=followup "follow-up run"
+  node "$REPO_ROOT/dist/agency-do.js" do-driver init "first run"
+  node "$REPO_ROOT/dist/agency-do.js" do-driver set base main
+  node "$REPO_ROOT/dist/agency-do.js" do-driver start done
+  node "$REPO_ROOT/dist/agency-do.js" do-driver end passed "verified"
+  node "$REPO_ROOT/dist/agency-do.js" do-driver init --from=followup "follow-up run"
 
   run state_jq -r '.base'
   [ "$output" = "main" ]
 
   echo feature >feature.txt
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: follow-up" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: follow-up" feature.txt
   [ "$status" -eq 0 ]
 }
 
@@ -1166,22 +1166,22 @@ SH
   jj git push --remote origin --bookmark main
   jj git fetch --remote origin
   seed_base main
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op push main
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op push main
   [ "$status" -eq 1 ]
   [[ $output == *"refusing jj trunk push"* ]]
   main_before="$(git --git-dir="$remote" rev-parse refs/heads/main)"
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op branch feature-narrow-push
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op branch feature-narrow-push
   [ "$status" -eq 0 ]
   echo feature >feature.txt
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op commit "feat: narrow push" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op commit "feat: narrow push" feature.txt
   [ "$status" -eq 0 ]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op push
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op push
   [ "$status" -eq 0 ]
   echo fix >>feature.txt
   feature_after_first="$(git --git-dir="$remote" rev-parse refs/heads/feature-narrow-push)"
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op fix-commit "fix: narrow push" feature.txt
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op fix-commit "fix: narrow push" feature.txt
   [ "$status" -eq 0 ]
   [ "$(git --git-dir="$remote" rev-parse refs/heads/main)" = "$main_before" ]
   git --git-dir="$remote" rev-parse --verify refs/heads/feature-narrow-push
@@ -1193,7 +1193,7 @@ SH
   jj git init 2>/dev/null || skip "jj git init failed"
   git remote add fork https://gitlab.com/example/fork.git
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op remote-url
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op remote-url
   [ "$status" -eq 0 ]
   [ "$output" = "https://github.com/example/repo.git" ]
 }
@@ -1221,21 +1221,21 @@ SH
 
   echo feature >feature.txt
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-names
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-names
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-range
   [ "$status" -eq 0 ]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-stat
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-stat
   [ "$status" -eq 0 ]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op new-files
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op new-files
   [ "$status" -eq 0 ]
   [[ $output == *"feature.txt"* ]]
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op log-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op log-range
   [ "$status" -eq 0 ]
 }
 
@@ -1258,7 +1258,7 @@ SH
   jj describe -m "base-v2" @- >/dev/null 2>&1
   jj --at-op "$op" describe -m "base-v3" @- >/dev/null 2>&1
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-range
   [ "$status" -ne 0 ]
   [[ $output == *"is conflicted"* ]]
   [[ $output == *"targets"* ]]
@@ -1272,8 +1272,8 @@ SH
   jj describe -m "base"
   change="$(jj log -r @ --no-graph --template 'change_id')"
 
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver init "task" >/dev/null
-  run node "$REPO_ROOT/pure/dist/agency-do.js" do-driver set base "$change"
+  node "$REPO_ROOT/dist/agency-do.js" do-driver init "task" >/dev/null
+  run node "$REPO_ROOT/dist/agency-do.js" do-driver set base "$change"
   [ "$status" -ne 0 ]
   [[ $output == *"does not name a local or selected-remote bookmark"* ]]
 }
@@ -1294,7 +1294,7 @@ SH
   jj new sx sy -m "m2"
   seed_base main
 
-  run node "$REPO_ROOT/pure/dist/agency-do.js" vcs-op diff-range
+  run node "$REPO_ROOT/dist/agency-do.js" vcs-op diff-range
   [ "$status" -ne 0 ]
   [[ $output == *"is ambiguous"* ]]
 }

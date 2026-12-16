@@ -26,7 +26,7 @@ description: Fetch origin, detect forge, resolve base, initialize workflow state
 Call the `agency_driver` tool **once** with `{ op: "sync", noVcs: <bool>, base: <branch> }`,
 `{ op: "sync", noVcs: <bool>, stack: true }`, or just `{ op: "sync", noVcs: <bool> }` when neither
 base selector is requested. This single model-facing call performs all context resolution in the
-shared PureScript core — it resolves the VCS and forge, fetches the default remote, pins `origin/HEAD`
+shared core — it resolves the VCS and forge, fetches the default remote, pins `origin/HEAD`
 (git), fast-forwards when clean (preserving the tree under `--no-vcs`), prints the dirty-tree hint to
 stderr (no pause) when the tree is dirty and `--no-vcs` is not set, computes the forge capability
 booleans, resolves `base`, writes all resolved fields to the external worktree snapshot, records the sync step,

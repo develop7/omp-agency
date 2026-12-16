@@ -8,9 +8,8 @@
 #   alejandra  — Nix (flake.nix, treefmt.nix)
 #   shfmt      — Shell scripts (scripts/, tests/helpers/)
 #   nickel     — Nickel workflow files (skills/do/workflow.ncl)
-#   taplo      — TOML (Cargo.toml, spago.yaml is YAML not TOML)
+#   taplo      — TOML (Cargo.toml)
 #   just       — justfile
-#   purs-tidy  — PureScript (custom formatter; npm-only, not in treefmt-nix)
 {pkgs, ...}: {
   # Used to find the project root
   projectRootFile = "flake.nix";
@@ -39,36 +38,6 @@
       "*.bash"
       "*.bats"
     ];
-  };
-
-  # Custom formatter for PureScript — purs-tidy is npm-only (not in nixpkgs
-  # nodePackages was removed). Installed via package.json devDependencies;
-  # resolved through npx which finds node_modules/.bin/purs-tidy.
-  # Uses a bash wrapper with stdin/stdout mode: purs-tidy reads from stdin
-  # and writes formatted output to stdout, which treefmt applies only when
-  # the content differs. This avoids spurious mtime changes that trigger
-  # false positives in treefmt's --fail-on-change / --ci mode.
-  settings.formatter.purs-tidy = {
-    command = "${pkgs.bash}/bin/bash";
-    options = [
-      "-euc"
-      ''
-        for file in "$@"; do
-          tmp="$(mktemp)"
-          trap 'rm -f "$tmp"' EXIT
-          ${pkgs.nodejs}/bin/npx purs-tidy format < "$file" > "$tmp"
-          if cmp -s "$file" "$tmp"; then
-            :
-          else
-            cp "$tmp" "$file"
-          fi
-          rm -f "$tmp"
-          trap - EXIT
-        done
-      ''
-      "--" # bash swallows the second argument when using -c
-    ];
-    includes = ["*.purs"];
   };
 
   # Custom Nickel formatter — the built-in treefmt-nix nickel program uses
@@ -111,9 +80,6 @@
     "package-lock.json"
     # Build outputs
     "dist/**"
-    "pure/dist/**"
-    "pure/output/**"
-    "pure/.spago/**"
     "nickel-vm/dist/**"
     "nickel-vm/target/**"
     "target/**"

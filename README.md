@@ -178,24 +178,24 @@ See [Kolu's `.agency/`](https://github.com/juspay/kolu/tree/master/.agency) for 
 
 ## Development
 
-All recipes self-route through the pinned Nix toolchain (PureScript, Spago,
-esbuild, bats, Node.js, Rust, wasm-bindgen, shellcheck, actionlint, treefmt,
-git, jj, just) — no `nix develop` needed first; enter the shell only if you
+All recipes self-route through the pinned Nix toolchain (esbuild, bats,
+Node.js, Rust, wasm-bindgen, shellcheck, actionlint, treefmt, git, jj, just) —
+no `nix develop` needed first; enter the shell only if you
 want the tools on PATH directly. Nickel remains available as an
 editor/debugging nicety; runtime workflow evaluation is provided by
 `nickel-vm` WASM:
 
 ```bash
-just test              # build, then run bats and typed tool boundary tests
-just test-pure         # run the PureScript core unit tests
-just test-tools        # test typed contracts against the shared PureScript runtime
+just test              # build, then run bats, the TS core unit tests, and typed tool boundary tests
+just test-do           # run the TypeScript core unit tests
+just test-tools        # test typed contracts against the shared runtime
 just test-vm           # run the Nickel WASM VM unit tests (release profile)
 just lint              # run shellcheck on bash scripts
 just lint-workflows    # run actionlint on GitHub Actions workflows + composite-action metadata
 just lint-skills       # lint skill markdown: no raw VCS/forge commands; reviewer skill tool references stay on the executor's allowlist
-just fmt               # format all source files via treefmt (prettier, rustfmt, alejandra, shfmt, nickel, taplo, just, purs-tidy)
+just fmt               # format all source files via treefmt (prettier, rustfmt, alejandra, shfmt, nickel, taplo, just)
 just fmt-check         # CI gate: fail if any file would be reformatted
-just build             # compile and bundle the PureScript core
+just build             # bundle the TypeScript core (CLI + tool API) with esbuild
 just ci                # full CI: tests + lint + actionlint + skill prose lint + format check + runtime package proof
 just nickel-build      # build the Nickel WASM evaluator and Node glue
 just runtime-check     # stage the minimal runtime package and verify it
@@ -203,34 +203,22 @@ node nickel-vm/scripts/smoke.mjs  # run the workflow contract smoke suite (insid
 ```
 
 One-off CLI invocations outside the dev shell should pin the interpreter too:
-`nix develop --command node pure/dist/agency-do.js …`.
+`nix develop --command node dist/agency-do.js …`.
 
 ### Generated runtime artifacts
 
-The PureScript bundles (`pure/dist/*.js`) and the Nickel WASM glue
-(`nickel-vm/dist/*`) are **build outputs, not source**: a clean checkout ships
-none of them, and they are never committed. Every bundle-level recipe (`test`,
-`test-unit`, `test-integration`, `runtime-check`, `ci`) therefore builds them
-first. Source checkouts that link the plugin directly
+The TypeScript bundles (`dist/*.js`, built by esbuild from `src/do/`) and the
+Nickel WASM glue (`nickel-vm/dist/*`) are **build outputs, not source**: a clean
+checkout ships none of them, and they are never committed. Every bundle-level
+recipe (`test`, `test-unit`, `test-integration`, `runtime-check`, `ci`) therefore
+builds them first. Source checkouts that link the plugin directly
 (`omp plugin link ./path/to/agency`) must run `just build nickel-build` first —
 a linked checkout without built artifacts cannot load the extension.
 
-`just build` installs the `pureScripts` Nix output into `pure/dist/`; build it
-without modifying the checkout with `nix build .#pureScripts --no-link`. The
-[`mkSpagoDerivation`](https://github.com/jeslie0/mkSpagoDerivation) integration
-uses the committed `pure/spago.lock` and the pinned compiler/Spago toolchain.
-Its separate `pureDependencies` output caches compiled dependencies across
-application edits. The bundle derivation regenerates workflow vocabulary from
-the manifest and includes PureScript/FFI and test sources, but excludes unrelated
-repository files. Both outputs are ordinary Nix store paths, so CI's existing
-Cachix integration caches them; there is no separate GitHub Spago workspace
-cache. `just build` also regenerates the checkout's vocabulary for TypeScript
-consumers. After changing Spago dependencies, commit the updated lockfile.
-
-On Linux, the compiler package sets RPATH before the ELF interpreter in separate
-`patchelf` invocations. This avoids the
-[patchelf 0.19.2 overlapping-segment regression](https://github.com/NixOS/patchelf/issues/674)
-without rolling back nixpkgs or skipping compiler completion generation.
+`just build` regenerates the workflow vocabulary from the manifest and bundles
+`src/do/api.ts` and `src/do/cli.ts` into `dist/agency-api.js` and
+`dist/agency-do.js`. `just nickel-build` builds the WASM evaluator into
+`nickel-vm/dist/` (with a `dist/package.json` marking the glue as CommonJS).
 
 CI builds and verifies the artifacts on every PR, and on pushes to `main`
 publishes the installable runtime: it stages the minimal runtime package
@@ -244,19 +232,18 @@ omp plugin marketplace add https://<owner>.github.io/<repo>/marketplace.json
 omp plugin install agency@<repo>
 ```
 
-All test and build tools (bats, shellcheck, actionlint, purs, spago, git, jj,
+All test and build tools (bats, shellcheck, actionlint, git, jj,
 Node.js) come from the pinned Nix dev shell. Tool boundary tests install the lockfile-pinned OMP zod
 builder (`@oh-my-pi/omptype`, pinned to the OMP version) via `npm ci`, so the
 tested schema surface is the one OMP injects at runtime. The `/do`
 operation surface (`vcs_read`, `vcs_write`, `forge`, `workflow`, and
-`agency_driver`) is implemented in PureScript under `pure/`. The CLI bundle,
-`pure/dist/agency-do.js`, is the black-box test entrypoint and is built by
-`just build`; the OMP adapter lazily loads `pure/dist/agency-api.js`. See
-`pure/README.md` for the module map and these recipes:
+`agency_driver`) is implemented in TypeScript under `src/do/`. The CLI bundle,
+`dist/agency-do.js`, is the black-box test entrypoint and is built by
+`just build`; the OMP adapter lazily loads `dist/agency-api.js`.
 
 ```bash
-just test-pure    # PureScript unit tests
-just build        # compile and bundle the PureScript core (CLI + tool API)
+just test-do      # TypeScript unit tests
+just build        # bundle the TypeScript core (CLI + tool API)
 ```
 
 The model-facing contracts use named operands rather than CLI argument arrays:

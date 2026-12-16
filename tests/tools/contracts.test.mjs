@@ -91,14 +91,14 @@ test("push treats backend refs as operands without changing the remote", async (
     await writeFile(join(cwd, "tracked.txt"), "changed\n");
     git(cwd, "add", "tracked.txt");
     git(cwd, "commit", "--quiet", "-m", "change local history");
-    const { runTool } = await import("../../pure/dist/agency-api.js");
-    const result = runTool({
+    const { runTool } = await import("../../dist/agency-api.js");
+    const result = await runTool({
       tool: "vcs_write",
       args: ["push", "--force"],
       captureOutput: true,
       stateRoot: null,
       workspaceDir: null,
-    })();
+    });
     assert.notEqual(result.exit, 0);
     assert.equal(remoteHead(), before);
   });
@@ -1259,7 +1259,7 @@ test("forge keeps provider-only options in a strict GitHub extension", () => {
   );
 });
 
-test("real PureScript lifecycle retains a failed step's reason", async () => {
+test("real lifecycle retains a failed step's reason", async () => {
   await withIsolatedRepo(async (cwd) => {
     const registered = await initState(cwd, { noVcs: true });
     await invoke(

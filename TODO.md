@@ -2,7 +2,7 @@
 
 This backlog audits the agency plugin against `@oh-my-pi/pi-coding-agent` **v17.2.12** at commit [`45e12e5`](https://github.com/can1357/oh-my-pi/tree/45e12e5bb758198a920c6070e7e64cb33b21beac). “Feasible” means the OMP API can support the behavior end to end; it does not by itself mean agency should add it.
 
-Agency’s current control plane remains the `/do` skill plus the `agency_driver`, `workflow`, `vcs_read`, `vcs_write`, and `forge` tools over the PureScript core. The extension contributes those tools (`src/agency-tools.ts`); no second TypeScript workflow state machine is needed. The former `session_stop` stop-guard (`src/stop-guard.ts`) was removed: OMP no longer requires an additional stop nudge, and stale workflow state caused false continuations.
+Agency’s current control plane remains the `/do` skill plus the `agency_driver`, `workflow`, `vcs_read`, `vcs_write`, and `forge` tools over the TypeScript core. The extension contributes those tools (`src/agency-tools.ts`); no second TypeScript workflow state machine is needed. The former `session_stop` stop-guard (`src/stop-guard.ts`) was removed: OMP no longer requires an additional stop nudge, and stale workflow state caused false continuations.
 
 ## Status vocabulary
 
@@ -17,7 +17,7 @@ Agency’s current control plane remains the `/do` skill plus the `agency_driver
 
 | #   | OMP surface                                         | API feasibility                                                                 | Agency disposition                                                                                                                                                                                                          |
 | --- | --------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `registerTool`                                      | Feasible                                                                        | **Done**: typed adapters over the existing PureScript workflow core; no second workflow engine                                                                                                                              |
+| 1   | `registerTool`                                      | Feasible                                                                        | **Done**: typed adapters over the existing TypeScript workflow core; no second workflow engine                                                                                                                              |
 | 2   | `registerCommand`                                   | Feasible                                                                        | **Deferred**: OMP has no command-to-skill delegation primitive, and `/do` already owns the UX                                                                                                                               |
 | 3   | `before_agent_start`                                | Feasible                                                                        | **Planned**: one bounded, model-visible workflow-state message per agent run                                                                                                                                                |
 | 4   | `turn_end` / `agent_end` / `session_stop`           | Feasible                                                                        | **Done then removed**: the `session_stop` stop-guard shipped and was later dropped — OMP no longer needs a nudge and stale state caused false continuations. Hidden CI/test orchestration in lifecycle hooks stays rejected |
@@ -43,7 +43,7 @@ A registered tool has a schema, approval tier, load mode, abort/progress-aware `
 
 The extension registers `vcs_read`, `vcs_write`, `forge`, `workflow`, and
 `agency_driver` in `src/agency-tools.ts`. Each tool delegates to
-`Agency.Scripts.Do.Api.runTool`, so the PureScript parsers and runners remain
+`src/do/api.ts` `runTool`, so the TypeScript parsers and runners remain
 the single workflow authority shared by the CLI and model-facing path.
 
 The adapters expose operation-specific schemas rather than a flat optional
@@ -62,9 +62,9 @@ argument bag:
 6. Non-zero adapter results become tool errors with useful predicate
    diagnostics instead of empty messages.
 
-Keep the extension thin: preserve the PureScript state transitions, parsers,
+Keep the extension thin: preserve the TypeScript state transitions, parsers,
 and evidence format; do not port workflow rules into TypeScript or add a
-second state machine. New tool operations should first land in the PureScript
+second state machine. New tool operations should first land in the TypeScript
 API, then be exposed through a matching schema and node example.
 
 **UX impact**: Medium. Fewer malformed state mutations and clearer tool errors;
@@ -73,7 +73,7 @@ the visible `/do` workflow remains the same.
 **Complexity**: Medium, because the tools are thin adapters. It becomes high
 only if they absorb orchestration, forge behavior, or review policy.
 
-**Status**: **Done** — the typed tools and PureScript API boundary are landed.
+**Status**: **Done** — the typed tools and TypeScript API boundary are landed.
 
 **Sources**
 
@@ -451,11 +451,11 @@ When a real producer exists, implement its exact `{server, method, params}` adap
 
 ## Recommended implementation order
 
-1. **Preserve the PureScript core authority**: `Agency.Scripts.Do.Api` and its
+1. **Preserve the TypeScript core authority**: `src/do/api.ts` (`runTool`) and its
    parsers/runners own workflow semantics; `src/agency-tools.ts` remains a thin
    model-facing adapter.
 2. **Keep schemas and guidance aligned**: operation-specific tool schemas and
-   node examples must be updated together when the PureScript API changes.
+   node examples must be updated together when the core API changes.
 3. **Per-run context (#3)**: inject one bounded workflow-state message from the
    existing state boundary; do not duplicate state in TypeScript.
 4. **Exact guards (#6), only if needed**: validate workflow transitions at the
@@ -476,7 +476,7 @@ When a real producer exists, implement its exact `{server, method, params}` adap
   `WorkflowStateRenderer`, or `ExternalNotificationRouter` classes. They would
   shadow existing `/do` node/core responsibilities and bundle unrelated OMP
   mechanisms.
-- Keep the PureScript core as workflow authority; extension code is a thin
+- Keep the TypeScript core as workflow authority; extension code is a thin
   source adapter.
 - Keep tool availability (#8), invocation guards (#6), request context (#3),
   and rendering (#9) separate. They change for different reasons.

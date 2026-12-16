@@ -11,8 +11,8 @@ type ApiRequest = {
   tool: string;
   args: string[];
   captureOutput: boolean;
-  stateRoot?: string;
-  workspaceDir?: string;
+  stateRoot?: string | null;
+  workspaceDir?: string | null;
 };
 
 type ApiResult = {
@@ -23,7 +23,7 @@ type ApiResult = {
 };
 
 type AgencyApi = {
-  runTool(request: ApiRequest): () => ApiResult;
+  runTool(request: ApiRequest): Promise<ApiResult>;
 };
 
 type ToolContext = {
@@ -33,8 +33,13 @@ type ToolContext = {
 let apiPromise: Promise<AgencyApi> | undefined;
 
 async function loadApi(): Promise<AgencyApi> {
-  apiPromise ??=
-    import("../pure/dist/agency-api.js") as unknown as Promise<AgencyApi>;
+  apiPromise ??= import("../dist/agency-api.js").then(
+    (module) => module as unknown as AgencyApi,
+    (error) => {
+      apiPromise = undefined;
+      throw error;
+    },
+  );
   return apiPromise;
 }
 
@@ -67,7 +72,7 @@ async function runApi(
     captureOutput: true,
     stateRoot: agencyStateRoot(pi),
     workspaceDir: cwd,
-  })();
+  });
 }
 
 async function executeApi(

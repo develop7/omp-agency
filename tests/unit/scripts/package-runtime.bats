@@ -23,7 +23,7 @@ teardown() {
   [[ $output == *"import-bearing files verified"* ]]
   [ -f "$OUT/package/package.json" ]
   [ -f "$OUT/package/src/agency-tools.ts" ]
-  [ -f "$OUT/package/pure/dist/agency-api.js" ]
+  [ -f "$OUT/package/dist/agency-api.js" ]
   [ -f "$OUT/package/nickel-vm/dist/nickel_vm.js" ]
   [ -f "$OUT/package/nickel-vm/dist/nickel_vm_bg.wasm" ]
   [ -f "$OUT/package/nickel-vm/scripts/workflow-runtime.mjs" ]
@@ -46,8 +46,7 @@ teardown() {
 @test "staged tree omits non-runtime payload" {
   run node "$PACKAGE" --out "$OUT/package"
   [ "$status" -eq 0 ]
-  [ ! -f "$OUT/package/pure/dist/agency-do.js" ]
-  [ ! -d "$OUT/package/pure/src" ]
+  [ ! -f "$OUT/package/dist/agency-do.js" ]
   [ ! -d "$OUT/package/nickel-vm/src" ]
   [ ! -f "$OUT/package/justfile" ]
   [ ! -f "$OUT/package/flake.nix" ]
@@ -106,8 +105,6 @@ teardown() {
   [ "$status" -eq 0 ]
   [ ! -d "$OUT/package/tests" ]
   [ ! -f "$OUT/package/tests/unit/scripts/package-runtime.bats" ]
-  [ ! -d "$OUT/package/pure/test" ]
-  [ ! -f "$OUT/package/pure/test/Main.purs" ]
   [ ! -f "$OUT/package/nickel-vm/scripts/smoke.mjs" ]
   [ ! -f "$OUT/package/nickel-vm/scripts/cli-bridge.mjs" ]
   [ ! -d "$OUT/package/nickel-vm/src" ]
