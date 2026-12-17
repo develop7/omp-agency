@@ -3,7 +3,7 @@
 // pass-through subprocesses inherit or capture their streams through the
 // request's captureOutput flag.
 
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 import * as Match from "effect/Match";
 import * as Result from "effect/Result";
 import * as Context from "./context.js";
@@ -66,86 +66,85 @@ function parseMessageError<A>(
   return Result.mapError(parsed, messageParseError);
 }
 
+// Which tool-side admission class a VCS operation belongs to. Fetch mutates
+// remote-tracking refs but belongs to neither tool's admission; Refresh and
+// FastForward are internal driver operations rejected by both tools.
+type VcsAccess = Data.TaggedEnum<{
+  Read: {};
+  Write: {};
+  Fetch: {};
+  Neither: {};
+}>;
+const VcsAccess = Data.taggedEnum<VcsAccess>();
+
+function classifyVcsOperation(operation: Vcs.VcsOp): VcsAccess {
+  return Match.valueTags(operation, {
+    Detect: () => VcsAccess.Read(),
+    Fetch: () => VcsAccess.Fetch(),
+    RemoteUrl: () => VcsAccess.Read(),
+    HeadRevision: () => VcsAccess.Read(),
+    HeadCommitSha: () => VcsAccess.Read(),
+    DefaultBranch: () => VcsAccess.Read(),
+    CurrentBranch: () => VcsAccess.Read(),
+    Base: () => VcsAccess.Read(),
+    Dirty: () => VcsAccess.Read(),
+    WorkingCopyStatus: () => VcsAccess.Read(),
+    DiffRange: () => VcsAccess.Read(),
+    DiffNames: () => VcsAccess.Read(),
+    DiffStat: () => VcsAccess.Read(),
+    NewFiles: () => VcsAccess.Read(),
+    LogRange: () => VcsAccess.Read(),
+    LogHead: () => VcsAccess.Read(),
+    Branch: () => VcsAccess.Write(),
+    Commit: () => VcsAccess.Write(),
+    Push: () => VcsAccess.Write(),
+    FixCommit: () => VcsAccess.Write(),
+    RefreshDefaultBranch: () => VcsAccess.Neither(),
+    FastForwardIfSafe: () => VcsAccess.Neither(),
+  });
+}
+
 function parseVcsRead(args: string[]): Result.Result<Vcs.VcsOp, string> {
   const parsed = Vcs.parseVcsOp(args);
   if (Result.isFailure(parsed)) return parsed;
   const operation = parsed.success;
-  // Fetch mutates remote-tracking refs, so vcs_read rejects it with a
-  // dedicated redirect to sync rather than the generic write-only message.
-  if (Vcs.VcsOp.$is("Fetch")(operation)) {
-    return Result.fail(
-      "vcs_read: fetch updates remote-tracking refs; use agency_driver sync instead",
-    );
-  }
-  return isReadOperation(operation)
-    ? Result.succeed(operation)
-    : Result.fail(
+  return Match.valueTags(classifyVcsOperation(operation), {
+    Read: () => Result.succeed(operation),
+    // Fetch mutates remote-tracking refs, so vcs_read rejects it with a
+    // dedicated redirect to sync rather than the generic write-only message.
+    Fetch: () =>
+      Result.fail(
+        "vcs_read: fetch updates remote-tracking refs; use agency_driver sync instead",
+      ),
+    Write: () =>
+      Result.fail(
         "vcs_read: mutating operation rejected; use vcs_write instead",
-      );
+      ),
+    Neither: () =>
+      Result.fail(
+        "vcs_read: mutating operation rejected; use vcs_write instead",
+      ),
+  });
 }
 
 function parseVcsWrite(args: string[]): Result.Result<Vcs.VcsOp, string> {
   const parsed = Vcs.parseVcsOp(args);
   if (Result.isFailure(parsed)) return parsed;
   const operation = parsed.success;
-  return isWriteOperation(operation)
-    ? Result.succeed(operation)
-    : Result.fail(
+  return Match.valueTags(classifyVcsOperation(operation), {
+    Write: () => Result.succeed(operation),
+    Read: () =>
+      Result.fail(
         "vcs_write: read-only operation rejected; use vcs_read instead",
-      );
-}
-
-function isReadOperation(operation: Vcs.VcsOp): boolean {
-  return Match.valueTags(operation, {
-    Detect: () => true,
-    Fetch: () => false,
-    RemoteUrl: () => true,
-    HeadRevision: () => true,
-    HeadCommitSha: () => true,
-    DefaultBranch: () => true,
-    CurrentBranch: () => true,
-    Base: () => true,
-    Dirty: () => true,
-    WorkingCopyStatus: () => true,
-    DiffRange: () => true,
-    DiffNames: () => true,
-    DiffStat: () => true,
-    NewFiles: () => true,
-    LogRange: () => true,
-    LogHead: () => true,
-    Branch: () => false,
-    Commit: () => false,
-    Push: () => false,
-    FixCommit: () => false,
-    RefreshDefaultBranch: () => false,
-    FastForwardIfSafe: () => false,
-  });
-}
-
-function isWriteOperation(operation: Vcs.VcsOp): boolean {
-  return Match.valueTags(operation, {
-    Detect: () => false,
-    Fetch: () => false,
-    RemoteUrl: () => false,
-    HeadRevision: () => false,
-    HeadCommitSha: () => false,
-    DefaultBranch: () => false,
-    CurrentBranch: () => false,
-    Base: () => false,
-    Dirty: () => false,
-    WorkingCopyStatus: () => false,
-    DiffRange: () => false,
-    DiffNames: () => false,
-    DiffStat: () => false,
-    NewFiles: () => false,
-    LogRange: () => false,
-    LogHead: () => false,
-    Branch: () => true,
-    Commit: () => true,
-    Push: () => true,
-    FixCommit: () => true,
-    RefreshDefaultBranch: () => false,
-    FastForwardIfSafe: () => false,
+      ),
+    Fetch: () =>
+      Result.fail(
+        "vcs_write: read-only operation rejected; use vcs_read instead",
+      ),
+    Neither: () =>
+      Result.fail(
+        "vcs_write: read-only operation rejected; use vcs_read instead",
+      ),
   });
 }
 

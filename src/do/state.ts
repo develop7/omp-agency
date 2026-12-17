@@ -5,6 +5,7 @@
 // Known fields are encoded in historical order, unknown fields sorted by key.
 
 import { Data, Effect } from "effect";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import {
@@ -12,13 +13,13 @@ import {
   JobOutcome,
   StepName,
   StepStatus,
-  validActiveStatus,
-  validJobOutcome,
-  validPendingStepName,
-  validStepName,
-  validStepStatus,
-  validWorkflowName,
-  validWorkflowStatus,
+  activeStatusCodec,
+  jobOutcomeCodec,
+  pendingStepNameCodec,
+  stepNameCodec,
+  stepStatusCodec,
+  workflowNameCodec,
+  workflowStatusCodec,
   wire,
   WorkflowName,
   WorkflowStatus,
@@ -31,8 +32,6 @@ import * as Sys from "./sys.js";
 
 /** A JSON value: the codec never inspects unknown fields beyond nesting. */
 type Json = unknown;
-
-// ── Documents ───────────────────────────────────────────────────────────────
 
 // ── Documents ───────────────────────────────────────────────────────────────
 
@@ -244,9 +243,9 @@ function firstDuplicate(values: string[]): Option.Option<string> {
  * the typed `set steps` setter) shares one check.
  */
 export function validStep(step: Step): Result.Result<Step, string> {
-  const name = validStepName(wire(step.name));
+  const name = stepNameCodec.valid(wire(step.name));
   if (Result.isFailure(name)) return Result.fail(name.failure);
-  const status = validStepStatus(wire(step.status));
+  const status = stepStatusCodec.valid(wire(step.status));
   if (Result.isFailure(status)) return Result.fail(status.failure);
   return step.status._tag === "skipped" && Option.isNone(step.reason)
     ? Result.fail(
@@ -262,11 +261,11 @@ function parseStep(value: Json): Result.Result<Step, string> {
   const fields = object.value;
   const name = requiredString("name", fields);
   if (Result.isFailure(name)) return Result.fail(name.failure);
-  const named = validStepName(name.success);
+  const named = stepNameCodec.valid(name.success);
   if (Result.isFailure(named)) return Result.fail(named.failure);
   const statusText = requiredString("status", fields);
   if (Result.isFailure(statusText)) return Result.fail(statusText.failure);
-  const status = validStepStatus(statusText.success);
+  const status = stepStatusCodec.valid(statusText.success);
   if (Result.isFailure(status)) return Result.fail(status.failure);
   const verification = requiredString("verification", fields);
   if (Result.isFailure(verification)) return Result.fail(verification.failure);
@@ -293,7 +292,7 @@ function parsePending(value: Json): Result.Result<PendingStep, string> {
   const fields = object.value;
   const name = requiredString("name", fields);
   if (Result.isFailure(name)) return Result.fail(name.failure);
-  const parsedName = validPendingStepName(name.success);
+  const parsedName = pendingStepNameCodec.valid(name.success);
   if (Result.isFailure(parsedName)) return Result.fail(parsedName.failure);
   const startedAt = requiredString("startedAt", fields);
   if (Result.isFailure(startedAt)) return Result.fail(startedAt.failure);
@@ -344,7 +343,7 @@ function parseJob(value: Json): Result.Result<Job, string> {
     Option.isSome(finishedAt.success) &&
     Option.isSome(outcomeValue.success)
   ) {
-    const outcome = validJobOutcome(outcomeValue.success.value);
+    const outcome = jobOutcomeCodec.valid(outcomeValue.success.value);
     if (Result.isFailure(outcome)) return Result.fail(outcome.failure);
     finished = Option.some({
       finishedAt: finishedAt.success.value,
@@ -357,20 +356,34 @@ function parseJob(value: Json): Result.Result<Job, string> {
     );
   }
 
-  const job: Job = {
+  // Field checks run in validJob's exact order over the raw decoded strings,
+  // so a malformed job reports the same first error without fabricating a
+  // typed StepName before it is validated.
+  if (id.success === "") return Result.fail("state: job id must be non-empty");
+  if (name.success === "")
+    return Result.fail("state: job name must be non-empty");
+  const named = stepNameCodec.valid(step.success);
+  if (Result.isFailure(named)) return Result.fail(named.failure);
+  if (!isCanonicalIso(startedAt.success))
+    return Result.fail(`state: invalid timestamp '${startedAt.success}'`);
+  if (Option.isSome(finished)) {
+    const record = finished.value;
+    if (!isCanonicalIso(record.finishedAt))
+      return Result.fail(`state: invalid timestamp '${record.finishedAt}'`);
+    if (record.finishedAt < startedAt.success)
+      return Result.fail(
+        `state: job '${id.success}' finishedAt '${record.finishedAt}' precedes startedAt '${startedAt.success}'`,
+      );
+  }
+
+  return Result.succeed({
     id: id.success,
     name: name.success,
-    // Validated against the step vocabulary by validJob below, preserving the
-    // historical error ordering across the job's fields.
-    step: { _tag: step.success } as StepName,
+    step: named.success,
     startedAt: startedAt.success,
     deadline: deadline.success,
     finished,
-  };
-  const valid = validJob(job);
-  return Result.isFailure(valid)
-    ? (valid as Result.Result<Job, string>)
-    : Result.succeed(job);
+  });
 }
 
 /**
@@ -384,7 +397,7 @@ function parseJob(value: Json): Result.Result<Job, string> {
 export function validJob(job: Job): Result.Result<void, string> {
   if (job.id === "") return Result.fail("state: job id must be non-empty");
   if (job.name === "") return Result.fail("state: job name must be non-empty");
-  const named = validStepName(wire(job.step));
+  const named = stepNameCodec.valid(wire(job.step));
   if (Result.isFailure(named)) return Result.fail(named.failure);
   if (!isCanonicalIso(job.startedAt))
     return Result.fail(`state: invalid timestamp '${job.startedAt}'`);
@@ -430,17 +443,17 @@ export function parseState(source: string): Result.Result<State, string> {
 
   const workflowText = optionalString("workflow", "do", fields);
   if (Result.isFailure(workflowText)) return Result.fail(workflowText.failure);
-  const workflow = validWorkflowName(workflowText.success);
+  const workflow = workflowNameCodec.valid(workflowText.success);
   if (Result.isFailure(workflow)) return Result.fail(workflow.failure);
   const startedAt = optionalString("startedAt", "", fields);
   if (Result.isFailure(startedAt)) return Result.fail(startedAt.failure);
   const activeText = optionalString("active", "idle", fields);
   if (Result.isFailure(activeText)) return Result.fail(activeText.failure);
-  const active = validActiveStatus(activeText.success);
+  const active = activeStatusCodec.valid(activeText.success);
   if (Result.isFailure(active)) return Result.fail(active.failure);
   const statusText = optionalString("status", "idle", fields);
   if (Result.isFailure(statusText)) return Result.fail(statusText.failure);
-  const status = validWorkflowStatus(statusText.success);
+  const status = workflowStatusCodec.valid(statusText.success);
   if (Result.isFailure(status)) return Result.fail(status.failure);
 
   let steps: Step[] = [];
@@ -624,7 +637,7 @@ export function setField(
     case "workflow": {
       const text = stringField();
       if (Result.isFailure(text)) return Result.fail(text.failure);
-      const workflow = validWorkflowName(text.success);
+      const workflow = workflowNameCodec.valid(text.success);
       if (Result.isFailure(workflow)) return Result.fail(workflow.failure);
       return Result.succeed({ ...state, workflow: workflow.success });
     }
@@ -636,7 +649,7 @@ export function setField(
     case "active": {
       const text = stringField();
       if (Result.isFailure(text)) return Result.fail(text.failure);
-      const active = validActiveStatus(text.success);
+      const active = activeStatusCodec.valid(text.success);
       if (Result.isFailure(active)) return Result.fail(active.failure);
       if (active.success._tag === "idle") {
         const claim = completionClaim(key, text.success, state);
@@ -647,7 +660,7 @@ export function setField(
     case "status": {
       const text = stringField();
       if (Result.isFailure(text)) return Result.fail(text.failure);
-      const status = validWorkflowStatus(text.success);
+      const status = workflowStatusCodec.valid(text.success);
       if (Result.isFailure(status)) return Result.fail(status.failure);
       if (status.success._tag === "completed") {
         const claim = completionClaim(key, text.success, state);
@@ -745,18 +758,34 @@ function parseDeadline(job: Job): Deadline {
     : Deadline.epoch({ epoch: epoch.success });
 }
 
-/** A job whose persisted deadline has already passed at `nowEpoch`. An
- * unparsable deadline never counts as stalled. */
-export function jobStalled(nowEpoch: number, job: Job): boolean {
-  const parsed = parseDeadline(job);
-  return parsed._tag === "epoch" && parsed.epoch < nowEpoch;
+/** Both stall and unparsable-deadline facts derived from one deadline decode. */
+export type DeadlineStatus = {
+  readonly stalled: boolean;
+  readonly unparsable: Option.Option<string>;
+};
+
+/** Decode a job's deadline once for stall evaluation and diagnostics. */
+export function deadlineStatus(nowEpoch: number, job: Job): DeadlineStatus {
+  return Match.valueTags(parseDeadline(job), {
+    none: () => ({ stalled: false, unparsable: Option.none() }),
+    unparsable: (value) => ({
+      stalled: false,
+      unparsable: Option.some(value.raw),
+    }),
+    epoch: (value) => ({
+      stalled: value.epoch < nowEpoch,
+      unparsable: Option.none(),
+    }),
+  });
 }
 
-/** The raw stored deadline when it cannot be parsed; `None` otherwise, so the
- * summary can mark the contract breakage that `jobStalled` treats as unstalled. */
+/** The raw stored deadline when it cannot be parsed; `None` otherwise. */
 export function unparsableDeadline(job: Job): Option.Option<string> {
-  const parsed = parseDeadline(job);
-  return parsed._tag === "unparsable" ? Option.some(parsed.raw) : Option.none();
+  return Match.valueTags(parseDeadline(job), {
+    none: () => Option.none(),
+    unparsable: (value) => Option.some(value.raw),
+    epoch: () => Option.none(),
+  });
 }
 
 /**

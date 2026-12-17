@@ -12,14 +12,16 @@ import {
   JobOutcome,
   StepName,
   StepStatus,
+  entryPointCodec,
+  jobOutcomeCodec,
   jobOutcomeNames,
-  parseEntryPoint,
-  parseJobOutcome,
-  parseStepName,
-  parseStepStatus,
+  stepNameCodec,
+  stepStatuses,
+  stepStatusCodec,
   wire,
+  workflowEntryPoints,
+  workflowSteps,
 } from "../vocabularies.js";
-import { stepStatuses, workflowEntryPoints } from "../vocabularies.js";
 import * as Args from "./args.js";
 import * as Context from "./context.js";
 import type { WorkflowContext } from "./context.js";
@@ -34,7 +36,6 @@ import type { StateStore } from "./state-store.js";
 import * as SyncWorkflow from "./sync.js";
 import * as Sys from "./sys.js";
 import * as Vcs from "./vcs.js";
-import { workflowSteps } from "../workflow-vocabulary.js";
 
 // Parse failures carry the legacy script's exit status and stderr text.
 export type ParseError = {
@@ -675,7 +676,7 @@ export function parseNickelOp(
 }
 
 function validEntryPoint(entry: string): Result.Result<EntryPoint, ParseError> {
-  const parsed = parseEntryPoint(entry);
+  const parsed = entryPointCodec.parse(entry);
   return Option.isNone(parsed)
     ? Result.fail(
         parseError(
@@ -687,7 +688,7 @@ function validEntryPoint(entry: string): Result.Result<EntryPoint, ParseError> {
 }
 
 function validWorkflowStep(step: string): Result.Result<StepName, ParseError> {
-  const parsed = parseStepName(step);
+  const parsed = stepNameCodec.parse(step);
   return Option.isNone(parsed)
     ? Result.fail(
         parseError(
@@ -701,7 +702,7 @@ function validWorkflowStep(step: string): Result.Result<StepName, ParseError> {
 function validStepStatus(
   status: string,
 ): Result.Result<StepStatus, ParseError> {
-  const parsed = parseStepStatus(status);
+  const parsed = stepStatusCodec.parse(status);
   return Option.isNone(parsed)
     ? Result.fail(
         parseError(
@@ -713,7 +714,7 @@ function validStepStatus(
 }
 
 function validJobOutcome(value: string): Result.Result<JobOutcome, ParseError> {
-  const outcome = parseJobOutcome(value);
+  const outcome = jobOutcomeCodec.parse(value);
   return Option.isNone(outcome)
     ? Result.fail(
         parseError(

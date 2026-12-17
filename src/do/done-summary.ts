@@ -28,7 +28,7 @@ export type DoneSummary = {
   totalSeconds: number;
   slowest: Option.Option<{ name: StepName; seconds: number }>;
   dominant: StepName[];
-  skipped: string[];
+  skipped: { name: StepName; reason: Option.Option<string> }[];
   failed: StepName[];
   jobs: State.Job[];
 };
@@ -78,8 +78,7 @@ export function run(
 // reported as stalled so liveness failures stay visible, and an unparsable
 // deadline is marked instead of silently counting as unstalled.
 function describeUnfinished(nowEpoch: number, job: State.Job): string {
-  const stalled = State.jobStalled(nowEpoch, job);
-  const broken = State.unparsableDeadline(job);
+  const { stalled, unparsable: broken } = State.deadlineStatus(nowEpoch, job);
   return (
     `'${job.id}'` +
     (stalled
@@ -147,7 +146,10 @@ export function compute(
       .map((name) => name.value);
     const skipped = rows
       .filter((item) => item.step.status._tag === "skipped")
-      .map((item) => skippedName(item.step));
+      .map((item) => ({
+        name: item.step.name,
+        reason: item.step.reason,
+      }));
     const failed = rows
       .filter((item) => item.step.status._tag === "failed")
       .map((item) => item.step.name);
@@ -244,7 +246,7 @@ export function renderFacts(summary: DoneSummary): string {
     `slowestStep=${slowestName}\n` +
     `slowestSeconds=${slowestSeconds}\n` +
     `dominantSteps=${summary.dominant.map(wire).join(",")}\n` +
-    `skippedSteps=${summary.skipped.join(",")}\n` +
+    `skippedSteps=${summary.skipped.map(skippedText).join(",")}\n` +
     `failedSteps=${summary.failed.map(wire).join(",")}\n` +
     `pendingStep=${pendingName}\n` +
     "FACTS\n"
@@ -320,8 +322,11 @@ function dominantName(
     : Option.none();
 }
 
-function skippedName(step: State.Step): string {
-  return `${wire(step.name)}:${Option.getOrElse(step.reason, () => "unspecified")}`;
+function skippedText(entry: {
+  name: StepName;
+  reason: Option.Option<string>;
+}): string {
+  return `${wire(entry.name)}:${Option.getOrElse(entry.reason, () => "unspecified")}`;
 }
 
 /** Format a duration in seconds as seconds or minutes+seconds. */
@@ -359,7 +364,7 @@ function summaryValue(state: State.State, summary: DoneSummary): unknown {
     totalSeconds: summary.totalSeconds,
     slowest,
     dominantSteps: summary.dominant.map(wire),
-    skippedSteps: summary.skipped,
+    skippedSteps: summary.skipped.map(skippedText),
     failedSteps: summary.failed.map(wire),
   };
 }

@@ -11,7 +11,9 @@ import { workflowEntryPoints, workflowSteps } from "./workflow-vocabulary.js";
 export { workflowEntryPoints, workflowSteps };
 
 /** Project a tagged enum value to its wire spelling. */
-export function wire(value: { readonly _tag: string }): string {
+export function wire<A extends { readonly _tag: string }>(
+  value: A,
+): A["_tag"] {
   return value._tag;
 }
 
@@ -20,22 +22,26 @@ type Vocabulary<A> = {
   readonly valid: (value: string) => Result.Result<A, string>;
 };
 
+function makeParser<A extends { readonly _tag: string }>(
+  names: readonly A["_tag"][],
+  constructors: Record<A["_tag"], () => A>,
+): (value: string) => Option.Option<A> {
+  return (value) => {
+    const match = names.find((name) => name === value);
+    return match === undefined
+      ? Option.none()
+      : Option.some(constructors[match]());
+  };
+}
+
 // Every variant of these vocabularies is an empty payload, so a constructor
-// takes no arguments; the lookup table is built from the exported name tuple.
+// takes no arguments; the lookup is a total record keyed by the tag union.
 function makeVocabulary<A extends { readonly _tag: string }>(
-  names: readonly string[],
-  constructors: object,
+  names: readonly A["_tag"][],
+  constructors: Record<A["_tag"], () => A>,
   invalid: (value: string) => string,
 ): Vocabulary<A> {
-  const table = constructors as unknown as Record<
-    string,
-    (() => A) | undefined
-  >;
-  const parse = (value: string): Option.Option<A> => {
-    if (!names.includes(value)) return Option.none();
-    const construct = table[value];
-    return construct === undefined ? Option.none() : Option.some(construct());
-  };
+  const parse = makeParser(names, constructors);
   const valid = (value: string): Result.Result<A, string> => {
     const parsed = parse(value);
     return Option.isNone(parsed)
@@ -53,15 +59,11 @@ export type ActiveStatus = Data.TaggedEnum<{
   [K in (typeof activeStatuses)[number]]: {};
 }>;
 export const ActiveStatus = Data.taggedEnum<ActiveStatus>();
-const activeVocab = makeVocabulary<ActiveStatus>(
+export const activeStatusCodec = makeVocabulary<ActiveStatus>(
   activeStatuses,
   ActiveStatus,
   (value) => `state: invalid active '${value}'`,
 );
-/** Parse a persisted activity status, rejecting unknown spellings. */
-export const parseActiveStatus = activeVocab.parse;
-/** Validate a persisted activity status with its codec error message. */
-export const validActiveStatus = activeVocab.valid;
 
 /** Workflow lifecycle status: idle, running, completed, or failed. */
 export const workflowStatuses = [
@@ -74,31 +76,23 @@ export type WorkflowStatus = Data.TaggedEnum<{
   [K in (typeof workflowStatuses)[number]]: {};
 }>;
 export const WorkflowStatus = Data.taggedEnum<WorkflowStatus>();
-const workflowVocab = makeVocabulary<WorkflowStatus>(
+export const workflowStatusCodec = makeVocabulary<WorkflowStatus>(
   workflowStatuses,
   WorkflowStatus,
   (value) => `state: invalid status '${value}'`,
 );
-/** Parse a persisted workflow status, rejecting unknown spellings. */
-export const parseWorkflowStatus = workflowVocab.parse;
-/** Validate a persisted workflow status with its codec error message. */
-export const validWorkflowStatus = workflowVocab.valid;
 
 /** Workflow name vocabulary: only the built-in `do` workflow exists. */
-export const workflowNames = ["do"] as const;
+const workflowNames = ["do"] as const;
 export type WorkflowName = Data.TaggedEnum<{
   [K in (typeof workflowNames)[number]]: {};
 }>;
 export const WorkflowName = Data.taggedEnum<WorkflowName>();
-const workflowNameVocab = makeVocabulary<WorkflowName>(
+export const workflowNameCodec = makeVocabulary<WorkflowName>(
   workflowNames,
   WorkflowName,
   (value) => `state: invalid workflow '${value}'`,
 );
-/** Parse a persisted workflow name, rejecting unknown spellings. */
-export const parseWorkflowName = workflowNameVocab.parse;
-/** Validate a persisted workflow name with its codec error message. */
-export const validWorkflowName = workflowNameVocab.valid;
 
 // ── Steps and jobs ──────────────────────────────────────────────────────────
 
@@ -108,15 +102,11 @@ export type StepStatus = Data.TaggedEnum<{
   [K in (typeof stepStatuses)[number]]: {};
 }>;
 export const StepStatus = Data.taggedEnum<StepStatus>();
-const stepVocab = makeVocabulary<StepStatus>(
+export const stepStatusCodec = makeVocabulary<StepStatus>(
   stepStatuses,
   StepStatus,
   (value) => `state: invalid step status '${value}'`,
 );
-/** Parse a persisted step status, rejecting unknown spellings. */
-export const parseStepStatus = stepVocab.parse;
-/** Validate a persisted step status with its codec error message. */
-export const validStepStatus = stepVocab.valid;
 
 /** Every terminal job outcome. */
 export const allJobOutcomes = [
@@ -129,15 +119,11 @@ export type JobOutcome = Data.TaggedEnum<{
   [K in (typeof allJobOutcomes)[number]]: {};
 }>;
 export const JobOutcome = Data.taggedEnum<JobOutcome>();
-const jobVocab = makeVocabulary<JobOutcome>(
+export const jobOutcomeCodec = makeVocabulary<JobOutcome>(
   allJobOutcomes,
   JobOutcome,
   (value) => `state: invalid job outcome '${value}'`,
 );
-/** Parse a persisted job outcome, rejecting unknown spellings. */
-export const parseJobOutcome = jobVocab.parse;
-/** Validate a persisted job outcome with its codec error message. */
-export const validJobOutcome = jobVocab.valid;
 
 /** Rendered names of every job outcome, for hints and error messages. */
 export const jobOutcomeNames: string[] = [...allJobOutcomes];
@@ -147,41 +133,26 @@ export type StepName = Data.TaggedEnum<{
   [K in (typeof workflowSteps)[number]]: {};
 }>;
 export const StepName = Data.taggedEnum<StepName>();
-const stepNameVocab = makeVocabulary<StepName>(
+export const stepNameCodec = makeVocabulary<StepName>(
   workflowSteps,
   StepName,
   (name) => `state: unknown step '${name}'`,
 );
-/** Parse a workflow step name, rejecting names outside the manifest. */
-export const parseStepName = stepNameVocab.parse;
-/** Validate a workflow step name with its codec error message. */
-export const validStepName = stepNameVocab.valid;
 
-const pendingStepNameVocab = makeVocabulary<StepName>(
+export const pendingStepNameCodec = makeVocabulary<StepName>(
   workflowSteps,
   StepName,
   (name) => `state: unknown pending step '${name}'`,
 );
-/** Parse a pending step name, rejecting names outside the manifest. */
-export const parsePendingStepName = pendingStepNameVocab.parse;
-/** Validate a pending step name with its codec error message. */
-export const validPendingStepName = pendingStepNameVocab.valid;
 
 /** Declared workflow entry points accepted by init and cli_seed. */
 export type EntryPoint = Data.TaggedEnum<{
   [K in (typeof workflowEntryPoints)[number]]: {};
 }>;
 export const EntryPoint = Data.taggedEnum<EntryPoint>();
-const entryPointVocab = makeVocabulary<EntryPoint>(
-  workflowEntryPoints,
-  EntryPoint,
-  (entry) =>
-    `do-driver: unknown --from entry point '${entry}' (allowed: ${workflowEntryPoints.join(", ")})`,
-);
-/** Parse an entry point name, rejecting names outside the manifest. */
-export const parseEntryPoint = entryPointVocab.parse;
-/** Validate an entry point name with the driver's usage error message. */
-export const validEntryPoint = entryPointVocab.valid;
+export const entryPointCodec = {
+  parse: makeParser<EntryPoint>(workflowEntryPoints, EntryPoint),
+};
 
 // ── Backend kinds ───────────────────────────────────────────────────────────
 
