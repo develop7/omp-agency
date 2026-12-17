@@ -3,6 +3,7 @@
 // snapshot seam; each operation runs inside one state transaction.
 
 import { Effect } from "effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Args from "./args.js";
 import * as Context from "./context.js";
@@ -27,8 +28,8 @@ export function runInit(
   return Effect.gen(function* () {
     const existing = yield* State.readState(context);
     const blocking =
-      Result.isSuccess(existing) && existing.success !== null
-        ? State.unfinishedJobs(existing.success)
+      Result.isSuccess(existing) && Option.isSome(existing.success)
+        ? State.unfinishedJobs(existing.success.value)
         : [];
     if (blocking.length === 0) {
       const timestamp = yield* Effect.sync(nowIso);
@@ -65,8 +66,8 @@ export function runStepStart(
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
   return withLoadedState(context, (state) =>
     Effect.gen(function* () {
-      if (state.pendingStep !== null) {
-        const pending = state.pendingStep;
+      if (Option.isSome(state.pendingStep)) {
+        const pending = state.pendingStep.value;
         return failText(
           `do-results: pendingStep '${pending.name}' already active — call step-end before starting '${name}'`,
         );
@@ -79,7 +80,7 @@ export function runStepStart(
         objectValue([
           [
             "pendingStep",
-            fromMaybeJson(State.stateGetJson("pendingStep", updated)),
+            Option.getOrNull(State.stateGetJson("pendingStep", updated)),
           ],
         ]),
         Outcome.withStdout(`pending: ${name}\n`),
@@ -122,9 +123,9 @@ function unfinishedJobBlocker(
 // reason.
 function skippedReasonGuard(
   status: string,
-  reason: string | null,
+  reason: Option.Option<string>,
 ): string | null {
-  return status === "skipped" && reason === null
+  return status === "skipped" && Option.isNone(reason)
     ? "do-results: reason required for skipped status — record why the step did not run"
     : null;
 }
@@ -134,15 +135,15 @@ export function runStepEnd(
   context: WorkflowContext,
   status: string,
   verification: string,
-  reason: string | null,
+  reason: Option.Option<string>,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
   return withLoadedState(context, (state) => {
-    if (state.pendingStep === null) {
+    if (Option.isNone(state.pendingStep)) {
       return Effect.succeed(
         failText("do-results: no pendingStep — call step-start first"),
       );
     }
-    const pending = state.pendingStep;
+    const pending = state.pendingStep.value;
     const guard = skippedReasonGuard(status, reason);
     if (guard !== null) return Effect.succeed(failText(guard));
     const blocker = unfinishedJobBlocker("step-end", pending.name, state);
@@ -151,25 +152,25 @@ export function runStepEnd(
       const completed = yield* Effect.sync(nowIso);
       const timing = yield* validInterval(pending.startedAt, completed);
       const parsedStatus = State.parseStepStatus(status);
-      const step: State.Step | null =
-        Result.isFailure(timing) || parsedStatus === null
-          ? null
-          : {
+      const step: Option.Option<State.Step> =
+        Result.isFailure(timing) || Option.isNone(parsedStatus)
+          ? Option.none()
+          : Option.some({
               name: pending.name,
-              status: parsedStatus,
+              status: parsedStatus.value,
               verification,
               startedAt: pending.startedAt,
               completedAt: completed,
               reason,
-            };
-      if (step === null) {
+            });
+      if (Option.isNone(step)) {
         return failText(
           Result.isFailure(timing)
             ? timing.failure
             : `state: invalid step status '${status}'`,
         );
       }
-      const appended = State.appendStep(step, state);
+      const appended = State.appendStep(step.value, state);
       if (Result.isFailure(appended)) return failText(appended.failure);
       const updated = terminalize(
         pending.name,
@@ -195,7 +196,7 @@ export function runStep(
   verification: string,
   startedAt: string,
   completedAt: string,
-  reason: string | null,
+  reason: Option.Option<string>,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
   return withLoadedState(context, (state) => {
     const guard = skippedReasonGuard(status, reason);
@@ -208,11 +209,11 @@ export function runStep(
       const timing = yield* validInterval(actualStart, actualEnd);
       if (Result.isFailure(timing)) return failText(timing.failure);
       const parsedStatus = State.parseStepStatus(status);
-      if (parsedStatus === null)
+      if (Option.isNone(parsedStatus))
         return failText(`state: invalid step status '${status}'`);
       const step: State.Step = {
         name,
-        status: parsedStatus,
+        status: parsedStatus.value,
         verification,
         startedAt: actualStart,
         completedAt: actualEnd,
@@ -241,7 +242,7 @@ export function runJobStart(
     id: string;
     name: string;
     step: string;
-    budgetMinutes: number | null;
+    budgetMinutes: Option.Option<number>;
   },
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
   return withLoadedState(context, (state) =>
@@ -257,9 +258,11 @@ export function runJobStart(
         step: input.step,
         startedAt: started,
         deadline: limit,
-        finished: null,
+        finished: Option.none(),
       };
-      const deadlineText = limit === null ? "" : ` deadline=${limit}`;
+      const deadlineText = Option.isSome(limit)
+        ? ` deadline=${limit.value}`
+        : "";
       const appended = State.appendJob(job, state);
       if (Result.isFailure(appended)) return failText(appended.failure);
       yield* State.writeState(context, appended.success);
@@ -277,12 +280,14 @@ export function runJobStart(
 // persisted in the same canonical UTC format as every other timestamp.
 function deadlineAfter(
   started: string,
-  budget: number | null,
-): Result.Result<string | null, string> {
-  if (budget === null) return Result.succeed(null);
+  budget: Option.Option<number>,
+): Result.Result<Option.Option<string>, string> {
+  if (Option.isNone(budget)) return Result.succeed(Option.none());
   const startedEpoch = isoToEpoch(started);
   if (Result.isFailure(startedEpoch)) return Result.fail(startedEpoch.failure);
-  return Result.succeed(formatEpochIso(startedEpoch.success + budget * 60));
+  return Result.succeed(
+    Option.some(formatEpochIso(startedEpoch.success + budget.value * 60)),
+  );
 }
 
 // Resolve the named unfinished job with the parsed outcome. The reason
@@ -294,7 +299,7 @@ export function runJobEnd(
   input: {
     id: string;
     outcome: State.JobOutcome;
-    verification: string | null;
+    verification: Option.Option<string>;
   },
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
   return withLoadedState(context, (state) =>
@@ -359,7 +364,7 @@ export function runSet(
       return Outcome.withValue(
         objectValue([
           ["field", field],
-          ["value", fromMaybeJson(State.stateGetJson(field, final))],
+          ["value", Option.getOrNull(State.stateGetJson(field, final))],
         ]),
         Outcome.withStdout(`set: ${field}=${value}\n`),
       );
@@ -397,7 +402,7 @@ export function runMigrate(
         ),
       );
     }
-    if (existing.success !== null) {
+    if (Option.isSome(existing.success)) {
       return failText(
         "do-driver: cannot migrate because this worktree already has a SQLite state snapshot",
       );
@@ -408,18 +413,19 @@ export function runMigrate(
         `do-driver: cannot read legacy workflow state: ${legacy.failure}`,
       );
     }
-    if (legacy.success === null) {
+    if (Option.isNone(legacy.success)) {
       return failText(
         `do-driver: no legacy workflow state at ${State.legacyStatePath(context.stateDir)}`,
       );
     }
-    const state = legacy.success;
+    const state = legacy.success.value;
     yield* State.writeState(context, state);
     const verified = yield* State.readState(context);
     if (
       Result.isSuccess(verified) &&
-      verified.success !== null &&
-      State.stringifyState(verified.success) === State.stringifyState(state)
+      Option.isSome(verified.success) &&
+      State.stringifyState(verified.success.value) ===
+        State.stringifyState(state)
     ) {
       return Outcome.withValue(
         objectValue([
@@ -487,25 +493,26 @@ export function runDriverInit(
     }
     if (
       Result.isSuccess(existing) &&
-      existing.success !== null &&
-      isActiveRun(existing.success) &&
+      Option.isSome(existing.success) &&
+      isActiveRun(existing.success.value) &&
       !options.restart
     ) {
       return failWithCode(
         2,
-        `do-driver: a /do run is already active (task: '${State.stateGet("task", existing.success)}', steps: ${existing.success.steps.length}) — finish it or run init --restart to discard it`,
+        `do-driver: a /do run is already active (task: '${State.stateGet("task", existing.success.value)}', steps: ${existing.success.value.steps.length}) — finish it or run init --restart to discard it`,
       );
     }
     const timestamp = yield* Effect.sync(nowIso);
     // --restart keeps unfinished worker jobs so a recovered run resumes the
     // same liveness ledger; a plain init discards them with everything else
     // from the prior run.
-    const prior =
-      Result.isSuccess(existing) && existing.success !== null
-        ? existing.success
-        : null;
+    const prior: Option.Option<State.State> = Result.isSuccess(existing)
+      ? existing.success
+      : Option.none();
     const carriedJobs =
-      prior !== null && options.restart ? State.unfinishedJobs(prior) : [];
+      Option.isSome(prior) && options.restart
+        ? State.unfinishedJobs(prior.value)
+        : [];
     const base: State.State = {
       ...State.initState(timestamp),
       jobs: carriedJobs,
@@ -516,13 +523,13 @@ export function runDriverInit(
     // non-string values (hand-corrupted state) stay unset deliberately: the
     // run proceeds and the missing-base diagnostic names the remedy rather
     // than failing init over state it can continue without.
-    const priorBase =
-      prior === null
-        ? undefined
-        : ((): string | undefined => {
-            const value = State.stateGetJson("base", prior);
-            return typeof value === "string" ? Args.nonEmpty(value) : undefined;
-          })();
+    const priorBase = Option.flatMap(prior, (previous) =>
+      Option.flatMap(State.stateGetJson("base", previous), (value) =>
+        typeof value === "string"
+          ? Option.fromUndefinedOr(Args.nonEmpty(value))
+          : Option.none(),
+      ),
+    );
     const initialized = ((): Result.Result<State.State, string> => {
       const withNoVcs = State.setField("noVcs", options.noVcs, base);
       if (Result.isFailure(withNoVcs)) return withNoVcs;
@@ -555,10 +562,13 @@ export function runDriverInit(
       if (Result.isFailure(withCapabilities)) return withCapabilities;
       let withBase: Result.Result<State.State, string> = withCapabilities;
       if (!options.noVcs && vcsDetected && !isDefaultEntry) {
-        if (priorBase !== undefined && priorBase !== State.noVcsBaseValue) {
+        if (
+          Option.isSome(priorBase) &&
+          priorBase.value !== State.noVcsBaseValue
+        ) {
           withBase = State.setField(
             "base",
-            priorBase,
+            priorBase.value,
             withCapabilities.success,
           );
           if (Result.isFailure(withBase)) return withBase;
@@ -614,7 +624,7 @@ export function runDriverSkip(
         context,
         "skipped",
         "",
-        Args.nonEmpty(reason) ?? null,
+        Option.fromUndefinedOr(Args.nonEmpty(reason)),
       );
       return Outcome.withValue(ended.value, Outcome.append(started, ended));
     });
@@ -721,12 +731,12 @@ export function loadState(
         ),
       );
     }
-    if (result.success === null) {
+    if (Option.isNone(result.success)) {
       return Result.fail(
         "do-results: workflow state not found — run do-results init first",
       );
     }
-    return Result.succeed(result.success);
+    return Result.succeed(result.success.value);
   });
 }
 
@@ -758,16 +768,12 @@ function objectValue(fields: [string, unknown][]): unknown {
   return Object.fromEntries(fields);
 }
 
-function fromMaybeJson(value: unknown | undefined): unknown {
-  return value === undefined ? null : value;
-}
-
 function recordedStepValue(state: State.State): unknown {
   const recorded = state.steps[state.steps.length - 1];
   const step = recorded === undefined ? null : State.stepJson(recorded);
   return objectValue([
     ["step", step],
     ["steps", state.steps.length],
-    ["pendingStep", fromMaybeJson(State.stateGetJson("pendingStep", state))],
+    ["pendingStep", Option.getOrNull(State.stateGetJson("pendingStep", state))],
   ]);
 }

@@ -3,6 +3,7 @@
 // commands inherit the adapter streams.
 
 import { Effect } from "effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Args from "./args.js";
 import * as Binaries from "./binaries.js";
@@ -519,27 +520,27 @@ function resolveBase(
       ]);
     }
     const state = stateResult.success;
-    if (state === null) {
+    if (Option.isNone(state)) {
       return failureLines([
         "vcs-op: base is not set and there is no initialized workflow run.",
         '        Choose noVcs=true with agency_driver({ op: "init", noVcs: true }) or noVcs=false with agency_driver({ op: "init", noVcs: false }), then sync.',
         "        No base or selector can be inferred here.",
       ]);
     }
-    if (state.status !== "running") {
+    if (state.value.status !== "running") {
       return failureLines([
         "vcs-op: base is not set and this workflow run is not running.",
         "        Choose or resume a run before syncing; no base or run is inferred or written by vcs-op.",
       ]);
     }
-    const noVcs = State.stateGetJson("noVcs", state);
-    if (noVcs === true) {
+    const noVcs = State.stateGetJson("noVcs", state.value);
+    if (Option.isSome(noVcs) && noVcs.value === true) {
       return failureLines([
         "vcs-op: base is not set; this run selected noVcs=true.",
         '        Complete or retry sync with agency_driver({ op: "sync", noVcs: true }).',
       ]);
     }
-    if (noVcs === false) {
+    if (Option.isSome(noVcs) && noVcs.value === false) {
       return failureLines([
         "vcs-op: base is not set; this run selected noVcs=false.",
         "        Sync did not persist a base. The intended selector (--base, --stack, or default) is not recorded, so choose it rather than assuming the default.",

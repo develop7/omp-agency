@@ -3,6 +3,7 @@
 // status and stderr text.
 
 import { Effect } from "effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Args from "./args.js";
 import * as Context from "./context.js";
@@ -688,14 +689,14 @@ function validJobOutcome(
   value: string,
 ): Result.Result<State.JobOutcome, ParseError> {
   const outcome = State.parseJobOutcome(value);
-  return outcome === null
+  return Option.isNone(outcome)
     ? Result.fail(
         parseError(
           1,
           `do-driver: invalid outcome '${value}' (${State.jobOutcomeNames.join("|")})`,
         ),
       )
-    : Result.succeed(outcome);
+    : Result.succeed(outcome.value);
 }
 
 function parseError(code: number, message: string): ParseError {
@@ -733,7 +734,10 @@ export function resolveWorkflowContext(
     const root = rootResult.success;
     const vcsOverrideText = yield* Sys.getEnv("VCS_OVERRIDE");
     const forgeOverrideText = yield* Sys.getEnv("FORGE_OVERRIDE");
-    const store = yield* State.resolveStore({ stateDir: root, stateRoot });
+    const store = yield* State.resolveStore({
+      stateDir: root,
+      stateRoot: Option.fromNullishOr(stateRoot),
+    });
     const stateResult = yield* State.readState({ store });
     if (Result.isFailure(stateResult) && !allowCorruptState) {
       return Result.fail(
@@ -746,30 +750,34 @@ export function resolveWorkflowContext(
     }
     const jjPresent = yield* Sys.isDir(`${root}/.jj`);
     const gitPresent = yield* Sys.isDir(`${root}/.git`);
-    const state: State.State | null = Result.isFailure(stateResult)
-      ? null
+    const state: Option.Option<State.State> = Result.isFailure(stateResult)
+      ? Option.none()
       : stateResult.success;
-    const stateVcs: string | null =
-      state === null
-        ? null
-        : (Args.nonEmpty(State.stateGet("vcs", state)) ?? null);
-    const stateForge: string | null =
-      state === null
-        ? null
-        : (Args.nonEmpty(State.stateGet("forge", state)) ?? null);
+    const stateVcs: string | null = Option.match(state, {
+      onNone: () => null,
+      onSome: (current) =>
+        Args.nonEmpty(State.stateGet("vcs", current)) ?? null,
+    });
+    const stateForge: string | null = Option.match(state, {
+      onNone: () => null,
+      onSome: (current) =>
+        Args.nonEmpty(State.stateGet("forge", current)) ?? null,
+    });
     const vcsOverride: string | null =
       stateVcs !== null ? null : (Args.nonEmpty(vcsOverrideText) ?? null);
     const forgeOverride: string | null =
       stateForge !== null ? null : (Args.nonEmpty(forgeOverrideText) ?? null);
-    const base =
-      state === null ? undefined : Args.nonEmpty(State.stateGet("base", state));
+    const base = Option.flatMap(state, (current) =>
+      Option.fromUndefinedOr(Args.nonEmpty(State.stateGet("base", current))),
+    );
+    const baseValue = Option.getOrUndefined(base);
     const vcs = Vcs.detectVcs(vcsOverride, stateVcs, jjPresent, gitPresent);
     const partial: WorkflowContext = {
       stateDir: root,
       store,
       vcs,
       forge: "unknown",
-      base,
+      base: baseValue,
       captureOutput,
     };
     const remote = yield* Vcs.remoteUrlValue(partial);
@@ -830,7 +838,7 @@ export function runResultsOp(
           context,
           operation.status,
           operation.verification,
-          operation.reason,
+          Option.fromNullishOr(operation.reason),
         ),
       );
     case "ResultsStep":
@@ -843,7 +851,7 @@ export function runResultsOp(
           operation.verification,
           operation.startedAt,
           operation.completedAt,
-          operation.reason,
+          Option.fromNullishOr(operation.reason),
         ),
       );
     case "ResultsSet":
@@ -884,7 +892,7 @@ export function runDriverOp(
           context,
           operation.status,
           operation.verification,
-          operation.reason,
+          Option.fromNullishOr(operation.reason),
         ),
       );
     case "DriverSkip":
@@ -910,7 +918,7 @@ export function runDriverOp(
           id: operation.id,
           name: operation.name,
           step: operation.step,
-          budgetMinutes: operation.budgetMinutes,
+          budgetMinutes: Option.fromNullishOr(operation.budgetMinutes),
         }),
       );
     case "DriverJobEnd":
@@ -919,7 +927,7 @@ export function runDriverOp(
         Results.runJobEnd(context, {
           id: operation.id,
           outcome: operation.outcome,
-          verification: operation.verification,
+          verification: Option.fromNullishOr(operation.verification),
         }),
       );
   }
