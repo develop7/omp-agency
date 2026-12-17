@@ -17,7 +17,7 @@ import * as Vcs from "./vcs.js";
 /** Parsed sync flags: VCS opt-out, explicit base, and stack policy. */
 export type SyncOptions = {
   noVcs: boolean;
-  base: string | null;
+  base: Option.Option<string>;
   stack: boolean;
 };
 
@@ -323,8 +323,8 @@ function resolveSyncBase(
   defaultRef: string,
   context: WorkflowContext,
 ): Effect.Effect<Result.Result<string, string>, never, StateStore> {
-  if (options.base !== null) {
-    const requested = options.base;
+  if (Option.isSome(options.base)) {
+    const requested = options.base.value;
     return Effect.gen(function* () {
       const valid = yield* Vcs.validateBase(context, requested);
       return Result.isFailure(valid)

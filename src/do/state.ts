@@ -7,6 +7,12 @@
 import { Effect } from "effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import {
+  activeStatuses,
+  allJobOutcomes,
+  stepStatuses,
+  workflowStatuses,
+} from "../status-vocabulary.js";
 import { workflowSteps } from "../workflow-vocabulary.js";
 import type { StoreIdentity } from "./context.js";
 import { isCanonicalIso, isoToEpoch } from "./iso.js";
@@ -18,29 +24,8 @@ import * as Sys from "./sys.js";
 type Json = unknown;
 
 // ── Status vocabularies ─────────────────────────────────────────────────────
-// Persisted protocol values. Unknown spellings never reach a State (the
-// validators reject them at the boundary) so the accepted literals are the
-// whole representation.
-
-const activeStatuses = ["idle", "working", "waiting"] as const;
-const workflowStatuses = ["idle", "running", "completed", "failed"] as const;
-const stepStatuses = ["passed", "failed", "skipped"] as const;
-
-/**
- * Every terminal job outcome. This list is the single home for the
- * vocabulary; parsers and message builders derive from it instead of
- * re-spelling the names, so a new outcome cannot be added in one place
- * and missed in another.
- */
-export const allJobOutcomes = [
-  "completed",
-  "failed",
-  "cancelled",
-  "escalated",
-] as const;
-
-/** Rendered names of every job outcome, for hints and error messages. */
-export const jobOutcomeNames: string[] = [...allJobOutcomes];
+// Accepted literals live in ../status-vocabulary.ts; parsers and message
+// builders derive from those tuples instead of re-spelling the names.
 
 /** Workflow activity signal: idle, working, or waiting on a worker. */
 export type ActiveStatus = (typeof activeStatuses)[number];
@@ -781,35 +766,34 @@ export function appendStep(
     : Result.succeed({ ...state, steps: [...state.steps, step] });
 }
 
-/** Parse the stored deadline once for stall evaluation and diagnostics.
- * `None` means the job has no deadline; a failed Result carries the raw text
- * when the stored value cannot be parsed. */
-export function deadlineEpoch(
-  job: Job,
-): Option.Option<Result.Result<number, string>> {
-  return Option.map(job.deadline, (deadline) => {
-    const epoch = isoToEpoch(deadline);
-    return Result.isFailure(epoch) ? Result.fail(deadline) : epoch;
-  });
+/** Decoded deadline: absent, unparsable with its raw text, or a parsed epoch. */
+type Deadline =
+  | { _tag: "none" }
+  | { _tag: "unparsable"; raw: string }
+  | { _tag: "epoch"; epoch: number };
+
+/** Decode the stored deadline once for stall evaluation and diagnostics. */
+function parseDeadline(job: Job): Deadline {
+  if (Option.isNone(job.deadline)) return { _tag: "none" };
+  const raw = job.deadline.value;
+  const epoch = isoToEpoch(raw);
+  return Result.isFailure(epoch)
+    ? { _tag: "unparsable", raw }
+    : { _tag: "epoch", epoch: epoch.success };
 }
 
 /** A job whose persisted deadline has already passed at `nowEpoch`. An
  * unparsable deadline never counts as stalled. */
 export function jobStalled(nowEpoch: number, job: Job): boolean {
-  const parsed = deadlineEpoch(job);
-  return Option.isSome(parsed) && Result.isSuccess(parsed.value)
-    ? parsed.value.success < nowEpoch
-    : false;
+  const parsed = parseDeadline(job);
+  return parsed._tag === "epoch" && parsed.epoch < nowEpoch;
 }
 
 /** The raw stored deadline when it cannot be parsed; `None` otherwise, so the
  * summary can mark the contract breakage that `jobStalled` treats as unstalled. */
 export function unparsableDeadline(job: Job): Option.Option<string> {
-  const parsed = deadlineEpoch(job);
-  if (Option.isNone(parsed)) return Option.none();
-  return Result.isFailure(parsed.value)
-    ? Option.some(parsed.value.failure)
-    : Option.none();
+  const parsed = parseDeadline(job);
+  return parsed._tag === "unparsable" ? Option.some(parsed.raw) : Option.none();
 }
 
 /**

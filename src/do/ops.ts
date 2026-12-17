@@ -19,6 +19,7 @@ import type { StateStore } from "./state-store.js";
 import * as SyncWorkflow from "./sync.js";
 import * as Sys from "./sys.js";
 import * as Vcs from "./vcs.js";
+import { jobOutcomeNames, stepStatuses } from "../status-vocabulary.js";
 import { workflowEntryPoints, workflowSteps } from "../workflow-vocabulary.js";
 
 // Parse failures carry the legacy script's exit status and stderr text.
@@ -35,7 +36,7 @@ export type ResultsOp =
       readonly _tag: "ResultsStepEnd";
       readonly status: string;
       readonly verification: string;
-      readonly reason: string | null;
+      readonly reason: Option.Option<string>;
     }
   | {
       readonly _tag: "ResultsStep";
@@ -44,7 +45,7 @@ export type ResultsOp =
       readonly verification: string;
       readonly startedAt: string;
       readonly completedAt: string;
-      readonly reason: string | null;
+      readonly reason: Option.Option<string>;
     }
   | {
       readonly _tag: "ResultsSet";
@@ -67,14 +68,14 @@ export type DriverJobStartOptions = {
   id: string;
   name: string;
   step: string;
-  budgetMinutes: number | null;
+  budgetMinutes: Option.Option<number>;
 };
 
 /** Options for ending a worker job: id, outcome, and verification/reason. */
 export type DriverJobEndOptions = {
   id: string;
   outcome: State.JobOutcome;
-  verification: string | null;
+  verification: Option.Option<string>;
 };
 
 // do-driver command algebra.
@@ -85,7 +86,7 @@ export type DriverOp =
       readonly _tag: "DriverEnd";
       readonly status: string;
       readonly verification: string;
-      readonly reason: string | null;
+      readonly reason: Option.Option<string>;
     }
   | {
       readonly _tag: "DriverSkip";
@@ -109,7 +110,7 @@ export type DriverOp =
 export type SyncOp = {
   readonly _tag: "Sync";
   readonly noVcs: boolean;
-  readonly base: string | null;
+  readonly base: Option.Option<string>;
   readonly stack: boolean;
 };
 
@@ -180,9 +181,11 @@ function takeFive(values: string[]): Result.Result<Five, ParseError> {
   });
 }
 
-function optionalHead(values: string[]): string | null {
+function optionalHead(values: string[]): Option.Option<string> {
   const head = values[0];
-  return head === undefined ? null : (Args.nonEmpty(head) ?? null);
+  return head === undefined
+    ? Option.none()
+    : Option.fromUndefinedOr(Args.nonEmpty(head));
 }
 
 function headOrEmpty(values: string[]): string {
@@ -463,8 +466,8 @@ function parseJobStart(values: string[]): Result.Result<DriverOp, ParseError> {
 
 function parseBudget(
   remaining: string[],
-): Result.Result<number | null, ParseError> {
-  if (remaining.length === 0) return Result.succeed(null);
+): Result.Result<Option.Option<number>, ParseError> {
+  if (remaining.length === 0) return Result.succeed(Option.none());
   const text = remaining[0]!;
   const minutes = parseIntStrict(text);
   if (
@@ -472,7 +475,7 @@ function parseBudget(
     minutes >= minJobBudgetMinutes &&
     minutes <= maxJobBudgetMinutes
   ) {
-    return Result.succeed(minutes);
+    return Result.succeed(Option.some(minutes));
   }
   return Result.fail(
     parseError(
@@ -493,7 +496,7 @@ function parseJobEnd(values: string[]): Result.Result<DriverOp, ParseError> {
   const jobId = requiredOperand("id required", values);
   if (Result.isFailure(jobId)) return Result.fail(jobId.failure);
   const outcomeValue = requiredOperand(
-    `outcome required (${State.jobOutcomeNames.join("|")})`,
+    `outcome required (${jobOutcomeNames.join("|")})`,
     jobId.success.rest,
   );
   if (Result.isFailure(outcomeValue)) return Result.fail(outcomeValue.failure);
@@ -514,13 +517,13 @@ function parseJobEnd(values: string[]): Result.Result<DriverOp, ParseError> {
 
 type ParsedSync = {
   noVcs: boolean | null;
-  base: string | null;
+  base: Option.Option<string>;
   stack: boolean;
 };
 
 /** Parse sync flags, rejecting conflicting VCS/base/stack combinations. */
 export function parseSyncOp(args: string[]): Result.Result<SyncOp, ParseError> {
-  let state: ParsedSync = { noVcs: null, base: null, stack: false };
+  let state: ParsedSync = { noVcs: null, base: Option.none(), stack: false };
   let remaining = args;
   for (;;) {
     if (remaining.length === 0) break;
@@ -541,12 +544,12 @@ export function parseSyncOp(args: string[]): Result.Result<SyncOp, ParseError> {
           parseError(2, "sync: --base requires a branch argument"),
         );
       }
-      if (state.base !== null) {
+      if (Option.isSome(state.base)) {
         return Result.fail(
           parseError(2, "sync: --base may be passed only once"),
         );
       }
-      state = { ...state, base: branch.value };
+      state = { ...state, base: Option.some(branch.value) };
       remaining = branch.rest;
     } else if (Args.startsWith("--", arg)) {
       return Result.fail(
@@ -579,12 +582,12 @@ export function parseSyncOp(args: string[]): Result.Result<SyncOp, ParseError> {
       ),
     );
   }
-  if (state.base !== null && state.stack) {
+  if (Option.isSome(state.base) && state.stack) {
     return Result.fail(
       parseError(2, "sync: --base and --stack are mutually exclusive"),
     );
   }
-  if (state.noVcs && (state.base !== null || state.stack)) {
+  if (state.noVcs && (Option.isSome(state.base) || state.stack)) {
     return Result.fail(
       parseError(
         2,
@@ -675,12 +678,12 @@ function validWorkflowStep(step: string): Result.Result<void, ParseError> {
 }
 
 function validStepStatus(status: string): Result.Result<void, ParseError> {
-  return ["passed", "failed", "skipped"].includes(status)
+  return (stepStatuses as readonly string[]).includes(status)
     ? Result.succeed(undefined)
     : Result.fail(
         parseError(
           1,
-          `do-results: invalid status '${status}' (passed|failed|skipped)`,
+          `do-results: invalid status '${status}' (${stepStatuses.join("|")})`,
         ),
       );
 }
@@ -693,7 +696,7 @@ function validJobOutcome(
     ? Result.fail(
         parseError(
           1,
-          `do-driver: invalid outcome '${value}' (${State.jobOutcomeNames.join("|")})`,
+          `do-driver: invalid outcome '${value}' (${jobOutcomeNames.join("|")})`,
         ),
       )
     : Result.succeed(outcome.value);
@@ -767,10 +770,10 @@ export function resolveWorkflowContext(
       stateVcs !== null ? null : (Args.nonEmpty(vcsOverrideText) ?? null);
     const forgeOverride: string | null =
       stateForge !== null ? null : (Args.nonEmpty(forgeOverrideText) ?? null);
-    const base = Option.flatMap(state, (current) =>
-      Option.fromUndefinedOr(Args.nonEmpty(State.stateGet("base", current))),
-    );
-    const baseValue = Option.getOrUndefined(base);
+    const baseValue = Option.match(state, {
+      onNone: () => undefined,
+      onSome: (current) => Args.nonEmpty(State.stateGet("base", current)),
+    });
     const vcs = Vcs.detectVcs(vcsOverride, stateVcs, jjPresent, gitPresent);
     const partial: WorkflowContext = {
       stateDir: root,
@@ -838,7 +841,7 @@ export function runResultsOp(
           context,
           operation.status,
           operation.verification,
-          Option.fromNullishOr(operation.reason),
+          operation.reason,
         ),
       );
     case "ResultsStep":
@@ -851,7 +854,7 @@ export function runResultsOp(
           operation.verification,
           operation.startedAt,
           operation.completedAt,
-          Option.fromNullishOr(operation.reason),
+          operation.reason,
         ),
       );
     case "ResultsSet":
@@ -892,7 +895,7 @@ export function runDriverOp(
           context,
           operation.status,
           operation.verification,
-          Option.fromNullishOr(operation.reason),
+          operation.reason,
         ),
       );
     case "DriverSkip":
@@ -918,7 +921,7 @@ export function runDriverOp(
           id: operation.id,
           name: operation.name,
           step: operation.step,
-          budgetMinutes: Option.fromNullishOr(operation.budgetMinutes),
+          budgetMinutes: operation.budgetMinutes,
         }),
       );
     case "DriverJobEnd":
@@ -927,7 +930,7 @@ export function runDriverOp(
         Results.runJobEnd(context, {
           id: operation.id,
           outcome: operation.outcome,
-          verification: Option.fromNullishOr(operation.verification),
+          verification: operation.verification,
         }),
       );
   }

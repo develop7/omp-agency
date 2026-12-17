@@ -151,26 +151,19 @@ export function runStepEnd(
     return Effect.gen(function* () {
       const completed = yield* Effect.sync(nowIso);
       const timing = yield* validInterval(pending.startedAt, completed);
+      if (Result.isFailure(timing)) return failText(timing.failure);
       const parsedStatus = State.parseStepStatus(status);
-      const step: Option.Option<State.Step> =
-        Result.isFailure(timing) || Option.isNone(parsedStatus)
-          ? Option.none()
-          : Option.some({
-              name: pending.name,
-              status: parsedStatus.value,
-              verification,
-              startedAt: pending.startedAt,
-              completedAt: completed,
-              reason,
-            });
-      if (Option.isNone(step)) {
-        return failText(
-          Result.isFailure(timing)
-            ? timing.failure
-            : `state: invalid step status '${status}'`,
-        );
-      }
-      const appended = State.appendStep(step.value, state);
+      if (Option.isNone(parsedStatus))
+        return failText(`state: invalid step status '${status}'`);
+      const step: State.Step = {
+        name: pending.name,
+        status: parsedStatus.value,
+        verification,
+        startedAt: pending.startedAt,
+        completedAt: completed,
+        reason,
+      };
+      const appended = State.appendStep(step, state);
       if (Result.isFailure(appended)) return failText(appended.failure);
       const updated = terminalize(
         pending.name,
