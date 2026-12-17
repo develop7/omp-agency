@@ -71,6 +71,7 @@ fmt: node-deps
 fmt-check: node-deps
     {{ nix_shell }} treefmt --ci --no-cache
 
+# Regenerate src/workflow-vocabulary.ts from skills/do/workflow-manifest.json.
 workflow-vocabulary:
     {{ nix_shell }} node scripts/generate-workflow-vocabulary.mjs
 
@@ -81,8 +82,12 @@ build: workflow-vocabulary
     {{ nix_shell }} esbuild src/do/api.ts --bundle --format=esm --platform=node --outfile=dist/agency-api.js
     {{ nix_shell }} esbuild src/do/cli.ts --bundle --format=esm --platform=node --outfile=dist/agency-do.js
 
+# Typecheck the TypeScript core and unit tests.
+typecheck:
+    {{ nix_shell }} npx tsc --noEmit -p tsconfig.json
+
 # Full CI: bats + typed tool boundary + TS core and VM unit tests + all quality gates.
-ci: test test-vm lint lint-workflows lint-skills fmt-check runtime-check
+ci: test typecheck test-vm lint lint-workflows lint-skills fmt-check runtime-check
 
 # Stage the minimal runtime package and verify it end-to-end: manifest paths,
 # staged imports, catalog consistency (when --catalog is passed), and the
