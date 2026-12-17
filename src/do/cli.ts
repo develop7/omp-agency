@@ -13,6 +13,7 @@ import * as Vcs from "./vcs.js";
 const availableScripts =
   "Available: vcs-op, forge-op, do-results, do-driver, sync, done, nickel-cli\n";
 
+/** Dispatch argv to the selected legacy script and return its exit code. */
 export function dispatch(
   args: string[],
 ): Effect.Effect<number, never, StateStore> {

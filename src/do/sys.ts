@@ -6,6 +6,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { Effect } from "effect";
 
+/** Process result and diagnostics types re-exported from the exec primitive. */
 export type { ExecResult, InheritResult } from "./exec.js";
 export { execAt, execInheritAt, execInputAt } from "./exec.js";
 
@@ -19,6 +20,7 @@ export const isDir = (path: string): Effect.Effect<boolean> =>
     }
   });
 
+/** Read a UTF-8 file synchronously. */
 export const readUtf8 = (path: string): Effect.Effect<string> =>
   Effect.sync(() => readFileSync(path, "utf8"));
 
@@ -26,25 +28,31 @@ export const readUtf8 = (path: string): Effect.Effect<string> =>
 export const realpath = (path: string): Effect.Effect<string> =>
   Effect.sync(() => realpathSync.native(path));
 
+/** Read an environment variable, returning an empty string when unset. */
 export const getEnv = (key: string): Effect.Effect<string> =>
   Effect.sync(() => process.env[key] ?? "");
 
+/** The process arguments after the script name. */
 export const argv = (): Effect.Effect<string[]> =>
   Effect.sync(() => process.argv.slice(2));
 
+/** Terminate the process with the given exit code. */
 export const exit = (code: number): Effect.Effect<void> =>
   Effect.sync(() => {
     process.exit(code);
   });
 
+/** The current working directory. */
 export const cwd = (): Effect.Effect<string> =>
   Effect.sync(() => process.cwd());
 
+/** Write text to standard output. */
 export const stdoutWrite = (value: string): Effect.Effect<void> =>
   Effect.sync(() => {
     process.stdout.write(value);
   });
 
+/** Write text to standard error. */
 export const stderrWrite = (value: string): Effect.Effect<void> =>
   Effect.sync(() => {
     process.stderr.write(value);

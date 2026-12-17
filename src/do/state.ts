@@ -41,9 +41,13 @@ export const allJobOutcomes = [
 /** Rendered names of every job outcome, for hints and error messages. */
 export const jobOutcomeNames: string[] = [...allJobOutcomes];
 
+/** Workflow activity signal: idle, working, or waiting on a worker. */
 export type ActiveStatus = (typeof activeStatuses)[number];
+/** Workflow lifecycle status: idle, running, completed, or failed. */
 export type WorkflowStatus = (typeof workflowStatuses)[number];
+/** Step outcome status: passed, failed, or skipped. */
 export type StepStatus = (typeof stepStatuses)[number];
+/** Terminal worker job outcome vocabulary. */
 export type JobOutcome = (typeof allJobOutcomes)[number];
 
 /** One literal-union codec over an `as const` vocabulary array. */
@@ -82,7 +86,9 @@ const jobVocab = vocabulary(
   (value) => `state: invalid job outcome '${value}'`,
 );
 
+/** Parse a persisted job outcome, rejecting unknown spellings. */
 export const parseJobOutcome = jobVocab.parse;
+/** Parse a persisted step status, rejecting unknown spellings. */
 export const parseStepStatus = stepVocab.parse;
 
 // ── Documents ───────────────────────────────────────────────────────────────
@@ -188,6 +194,7 @@ const knownKeys = [
  */
 export const noVcsBaseValue = "no-vcs";
 
+/** The pristine idle state used as the base for every new workflow. */
 export const emptyState: State = {
   workflow: "do",
   startedAt: "",
@@ -199,6 +206,7 @@ export const emptyState: State = {
   extras: new Map(),
 };
 
+/** Start a fresh running workflow with the given ISO timestamp. */
 export function initState(startedAt: string): State {
   return {
     ...emptyState,
@@ -286,6 +294,7 @@ function firstDuplicate(values: string[]): string | null {
 
 // ── Invariants ──────────────────────────────────────────────────────────────
 
+/** Validate that a step name belongs to the declared workflow vocabulary. */
 export function validStepName(name: string): Result.Result<void, string> {
   return (workflowSteps as readonly string[]).includes(name)
     ? Result.succeed(undefined)
@@ -456,6 +465,7 @@ function validateUnfinishedIds(jobs: Job[]): Result.Result<void, string> {
 
 // ── Codec ───────────────────────────────────────────────────────────────────
 
+/** Decode and validate a persisted state document, preserving extras. */
 export function parseState(source: string): Result.Result<State, string> {
   let json: Json;
   try {
@@ -741,6 +751,7 @@ export function jobIdList(jobs: Job[]): string {
   return jobs.map((job) => `'${job.id}'`).join(", ");
 }
 
+/** Append a validated step while respecting the persisted step bound. */
 export function appendStep(
   step: Step,
   state: State,
@@ -859,10 +870,12 @@ export function resolveJob(
   return Result.succeed({ ...state, jobs });
 }
 
+/** Record the step awaiting completion. */
 export function startPending(pending: PendingStep, state: State): State {
   return { ...state, pendingStep: pending };
 }
 
+/** Clear the pending step after completion. */
 export function finishPending(state: State): State {
   return { ...state, pendingStep: null };
 }
@@ -933,6 +946,7 @@ export function withStateTransaction<A>(
   );
 }
 
+/** Persist the state snapshot through the state store seam. */
 export function writeState(
   ctx: Stored,
   state: State,

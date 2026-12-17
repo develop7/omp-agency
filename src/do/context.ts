@@ -1,8 +1,10 @@
 // Shared workflow contracts: resolved context, store identity, VCS/forge kinds.
 // Resolution happens in the adapter (ops.ts); providers only consume the value.
 
+/** Detected version-control backend, or `unknown` when neither is present. */
 export type VcsKind = "git" | "jj" | "unknown";
 
+/** Detected forge host, or `unknown` when no supported host matches. */
 export type ForgeKind = "github" | "bitbucket" | "unknown";
 
 // One resolved worktree database and the canonical path that owns it.

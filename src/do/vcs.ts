@@ -12,6 +12,7 @@ import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Sys from "./sys.js";
 
+/** Version-control backend classification re-exported for VCS consumers. */
 export type { VcsKind };
 
 // A VCS query keeps its process status alongside the normalized value.
@@ -176,6 +177,7 @@ const operationNames = [
 
 const availableOps = operationNames.join(", ");
 
+/** Canonical VCS name, with `unknown` preserved. */
 export function vcsName(kind: VcsKind): string {
   switch (kind) {
     case "git":
@@ -213,6 +215,7 @@ function parseKind(value: string): VcsKind {
   }
 }
 
+/** Parse a vcs-op command into its typed operation. */
 export function parseVcsOp(args: string[]): Result.Result<VcsOp, string> {
   const required = Args.requiredNonEmpty(args);
   if (required === undefined) return Result.fail(unknownOperation(""));
@@ -1808,6 +1811,7 @@ function valueResult(result: Sys.ExecResult, value: string): VcsValue {
   };
 }
 
+/** Render a VCS query result as the adapter-facing outcome. */
 export function renderValue(result: VcsValue): Outcome.OpOutcome {
   const stdout =
     result.code === 0
