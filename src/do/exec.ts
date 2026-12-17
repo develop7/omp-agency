@@ -8,6 +8,7 @@
 
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import { Effect } from "effect";
+import { errorText } from "./outcome.js";
 
 const maxBuffer = 64 * 1024 * 1024;
 
@@ -35,10 +36,6 @@ type ProcessOptions = {
 function text(value: string | Buffer | null | undefined): string {
   if (value == null) return "";
   return typeof value === "string" ? value : value.toString("utf8");
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function runProcess(options: ProcessOptions): {

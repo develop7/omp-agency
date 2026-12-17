@@ -9,6 +9,7 @@ import * as Result from "effect/Result";
 import { workflowSteps } from "../workflow-vocabulary.js";
 import type { StoreIdentity } from "./context.js";
 import { isCanonicalIso, isoToEpoch } from "./iso.js";
+import { errorText } from "./outcome.js";
 import { StateStore } from "./state-store.js";
 import * as Sys from "./sys.js";
 
@@ -895,7 +896,7 @@ export function readState(
       try {
         source = store.read(ctx.store);
       } catch (error) {
-        return Result.fail(messageText(error));
+        return Result.fail(errorText(error));
       }
       if (source === null) return Result.succeed(null);
       const parsed = parseState(source);
@@ -926,7 +927,7 @@ export function withStateTransaction<A>(
           ),
         );
       } catch (error) {
-        return Result.fail(messageText(error));
+        return Result.fail(errorText(error));
       }
     }),
   );
@@ -975,11 +976,8 @@ export function readLegacyState(
       Effect.succeed(
         (error as NodeJS.ErrnoException).code === "ENOENT"
           ? Result.succeed(null)
-          : Result.fail(messageText(error)),
+          : Result.fail(errorText(error)),
       ),
   );
 }
 
-function messageText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

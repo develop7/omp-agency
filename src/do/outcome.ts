@@ -5,6 +5,21 @@
 
 import type { ExecResult } from "./sys.js";
 
+/** Project an unknown thrown value to its human-readable message. */
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** A failure line: message on stderr, conventional trailing newline. */
+export function failText(message: string): OpOutcome {
+  return failure(1, `${message}\n`);
+}
+
+/** A failure with an explicit exit code and the conventional trailing newline. */
+export function failWithCode(code: number, message: string): OpOutcome {
+  return failure(code, `${message}\n`);
+}
+
 export type Captured = {
   stdout: string;
   stderr: string;
