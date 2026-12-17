@@ -62,6 +62,7 @@ export type ResultsOp = Data.TaggedEnum<{
   };
   ResultsSet: { readonly field: string; readonly value: string };
 }>;
+/** Constructor bundle for {@link ResultsOp} tagged values. */
 export const ResultsOp = Data.taggedEnum<ResultsOp>();
 
 /** Options for driver init: mode switches, seed, and task label. */
@@ -106,6 +107,7 @@ export type DriverOp = Data.TaggedEnum<{
   DriverJobStart: DriverJobStartOptions;
   DriverJobEnd: DriverJobEndOptions;
 }>;
+/** Constructor bundle for {@link DriverOp} tagged values. */
 export const DriverOp = Data.taggedEnum<DriverOp>();
 
 // Parsed sync options. The parser enforces that noVcs, base, and stack
@@ -118,12 +120,14 @@ export type SyncOp = Data.TaggedEnum<{
     readonly stack: boolean;
   };
 }>;
+/** Constructor bundle for {@link SyncOp} tagged values. */
 export const SyncOp = Data.taggedEnum<SyncOp>();
 
 // steps/done accepts no arguments.
 export type DoneOp = Data.TaggedEnum<{
   Done: {};
 }>;
+/** Constructor bundle for {@link DoneOp} tagged values. */
 export const DoneOp = Data.taggedEnum<DoneOp>();
 
 // Nickel workflow command algebra.
@@ -131,6 +135,7 @@ export type NickelOp = Data.TaggedEnum<{
   NickelCli: {};
   NickelCliSeed: { readonly from: EntryPoint };
 }>;
+/** Constructor bundle for {@link NickelOp} tagged values. */
 export const NickelOp = Data.taggedEnum<NickelOp>();
 
 const resultsCommandNames = "init|step-start|step-end|step|set";
@@ -267,11 +272,9 @@ export function parseResultsOp(
       const value = Args.requiredNonEmpty(field.rest);
       if (value === undefined)
         return Result.fail(parseError(1, "value required"));
-      return Result.succeed({
-        _tag: "ResultsSet",
-        field: field.value,
-        value: value.value,
-      });
+      return Result.succeed(
+        ResultsOp.ResultsSet({ field: field.value, value: value.value }),
+      );
     }
     default:
       return Result.fail(

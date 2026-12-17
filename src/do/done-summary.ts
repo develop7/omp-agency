@@ -78,17 +78,16 @@ export function run(
 // reported as stalled so liveness failures stay visible, and an unparsable
 // deadline is marked instead of silently counting as unstalled.
 function describeUnfinished(nowEpoch: number, job: State.Job): string {
-  const { stalled, unparsable: broken } = State.deadlineStatus(nowEpoch, job);
-  return (
-    `'${job.id}'` +
-    (stalled
-      ? ` (stalled past deadline ${Option.getOrElse(job.deadline, () => "")})`
-      : "") +
-    (Option.isSome(broken) ? ` (deadline unparsable "${broken.value}")` : "") +
-    // A job without a deadline can never stall, so say so instead of letting
-    // it pass as a merely unfinished, implicitly timed job.
-    (Option.isNone(job.deadline) ? " (no deadline — unbounded)" : "")
-  );
+  // A job without a deadline can never stall, so say so instead of letting
+  // it pass as a merely unfinished, implicitly timed job.
+  const detail = Match.valueTags(State.deadlineStatus(nowEpoch, job), {
+    Stalled: () =>
+      ` (stalled past deadline ${Option.getOrElse(job.deadline, () => "")})`,
+    Unparsable: (value) => ` (deadline unparsable "${value.raw}")`,
+    Ok: () => "",
+    None: () => " (no deadline — unbounded)",
+  });
+  return `'${job.id}'${detail}`;
 }
 
 // Compute all duration and status facts, failing on malformed timestamps.

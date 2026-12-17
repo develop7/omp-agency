@@ -22,6 +22,7 @@ export type ForgeOp = Data.TaggedEnum<{
   IssueView: { readonly args: string[] };
   PrChecks: { readonly args: string[] };
 }>;
+/** Constructor bundle for {@link ForgeOp} tagged values. */
 export const ForgeOp = Data.taggedEnum<ForgeOp>();
 
 /** Canonical forge name, with `unknown` preserved. */

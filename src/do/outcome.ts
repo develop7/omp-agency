@@ -35,6 +35,7 @@ export type OpOutput = Data.TaggedEnum<{
   Captured: { readonly output: Captured };
   Passthrough: {};
 }>;
+/** Constructor bundle for {@link OpOutput} tagged values. */
 export const Output = Data.taggedEnum<OpOutput>();
 
 /** An operation's exit status, rendered output, and optional semantic value. */

@@ -9,8 +9,6 @@ import * as Ops from "../../src/do/ops.js";
 import * as Results from "../../src/do/results.js";
 import * as State from "../../src/do/state.js";
 import {
-  ActiveStatus,
-  EntryPoint,
   JobOutcome,
   StepName,
   StepStatus,
