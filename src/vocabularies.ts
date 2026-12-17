@@ -6,14 +6,29 @@
 import { Data } from "effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { workflowEntryPoints, workflowSteps } from "./workflow-vocabulary.js";
+import {
+  activeStatuses,
+  allJobOutcomes,
+  stepStatuses,
+  workflowEntryPoints,
+  workflowNames,
+  workflowStatuses,
+  workflowSteps,
+} from "./vocabulary-names.js";
 
-export { workflowEntryPoints, workflowSteps };
+export {
+  activeStatuses,
+  allJobOutcomes,
+  jobOutcomeNames,
+  stepStatuses,
+  workflowEntryPoints,
+  workflowNames,
+  workflowStatuses,
+  workflowSteps,
+} from "./vocabulary-names.js";
 
 /** Project a tagged enum value to its wire spelling. */
-export function wire<A extends { readonly _tag: string }>(
-  value: A,
-): A["_tag"] {
+export function wire<A extends { readonly _tag: string }>(value: A): A["_tag"] {
   return value._tag;
 }
 
@@ -54,11 +69,12 @@ function makeVocabulary<A extends { readonly _tag: string }>(
 // ── Workflow activity and lifecycle ─────────────────────────────────────────
 
 /** Workflow activity signal: idle, working, or waiting on a worker. */
-export const activeStatuses = ["idle", "working", "waiting"] as const;
 export type ActiveStatus = Data.TaggedEnum<{
   [K in (typeof activeStatuses)[number]]: {};
 }>;
+/** Constructor bundle for {@link ActiveStatus} tagged values. */
 export const ActiveStatus = Data.taggedEnum<ActiveStatus>();
+/** Parse/validate codec for {@link ActiveStatus} wire spellings. */
 export const activeStatusCodec = makeVocabulary<ActiveStatus>(
   activeStatuses,
   ActiveStatus,
@@ -66,16 +82,12 @@ export const activeStatusCodec = makeVocabulary<ActiveStatus>(
 );
 
 /** Workflow lifecycle status: idle, running, completed, or failed. */
-export const workflowStatuses = [
-  "idle",
-  "running",
-  "completed",
-  "failed",
-] as const;
 export type WorkflowStatus = Data.TaggedEnum<{
   [K in (typeof workflowStatuses)[number]]: {};
 }>;
+/** Constructor bundle for {@link WorkflowStatus} tagged values. */
 export const WorkflowStatus = Data.taggedEnum<WorkflowStatus>();
+/** Parse/validate codec for {@link WorkflowStatus} wire spellings. */
 export const workflowStatusCodec = makeVocabulary<WorkflowStatus>(
   workflowStatuses,
   WorkflowStatus,
@@ -83,11 +95,12 @@ export const workflowStatusCodec = makeVocabulary<WorkflowStatus>(
 );
 
 /** Workflow name vocabulary: only the built-in `do` workflow exists. */
-const workflowNames = ["do"] as const;
 export type WorkflowName = Data.TaggedEnum<{
   [K in (typeof workflowNames)[number]]: {};
 }>;
+/** Constructor bundle for {@link WorkflowName} tagged values. */
 export const WorkflowName = Data.taggedEnum<WorkflowName>();
+/** Parse/validate codec for {@link WorkflowName} wire spellings. */
 export const workflowNameCodec = makeVocabulary<WorkflowName>(
   workflowNames,
   WorkflowName,
@@ -97,11 +110,12 @@ export const workflowNameCodec = makeVocabulary<WorkflowName>(
 // ── Steps and jobs ──────────────────────────────────────────────────────────
 
 /** Step outcome status: passed, failed, or skipped. */
-export const stepStatuses = ["passed", "failed", "skipped"] as const;
 export type StepStatus = Data.TaggedEnum<{
   [K in (typeof stepStatuses)[number]]: {};
 }>;
+/** Constructor bundle for {@link StepStatus} tagged values. */
 export const StepStatus = Data.taggedEnum<StepStatus>();
+/** Parse/validate codec for {@link StepStatus} wire spellings. */
 export const stepStatusCodec = makeVocabulary<StepStatus>(
   stepStatuses,
   StepStatus,
@@ -109,36 +123,32 @@ export const stepStatusCodec = makeVocabulary<StepStatus>(
 );
 
 /** Every terminal job outcome. */
-export const allJobOutcomes = [
-  "completed",
-  "failed",
-  "cancelled",
-  "escalated",
-] as const;
 export type JobOutcome = Data.TaggedEnum<{
   [K in (typeof allJobOutcomes)[number]]: {};
 }>;
+/** Constructor bundle for {@link JobOutcome} tagged values. */
 export const JobOutcome = Data.taggedEnum<JobOutcome>();
+/** Parse/validate codec for {@link JobOutcome} wire spellings. */
 export const jobOutcomeCodec = makeVocabulary<JobOutcome>(
   allJobOutcomes,
   JobOutcome,
   (value) => `state: invalid job outcome '${value}'`,
 );
 
-/** Rendered names of every job outcome, for hints and error messages. */
-export const jobOutcomeNames: string[] = [...allJobOutcomes];
-
 /** Ordered workflow steps accepted by lifecycle operations. */
 export type StepName = Data.TaggedEnum<{
   [K in (typeof workflowSteps)[number]]: {};
 }>;
+/** Constructor bundle for {@link StepName} tagged values. */
 export const StepName = Data.taggedEnum<StepName>();
+/** Parse/validate codec for {@link StepName} wire spellings. */
 export const stepNameCodec = makeVocabulary<StepName>(
   workflowSteps,
   StepName,
   (name) => `state: unknown step '${name}'`,
 );
 
+/** Parse/validate codec for pending-step {@link StepName} wire spellings. */
 export const pendingStepNameCodec = makeVocabulary<StepName>(
   workflowSteps,
   StepName,
@@ -149,10 +159,12 @@ export const pendingStepNameCodec = makeVocabulary<StepName>(
 export type EntryPoint = Data.TaggedEnum<{
   [K in (typeof workflowEntryPoints)[number]]: {};
 }>;
+/** Constructor bundle for {@link EntryPoint} tagged values. */
 export const EntryPoint = Data.taggedEnum<EntryPoint>();
+/** Parse codec for declared workflow entry points. */
 export const entryPointCodec = {
   parse: makeParser<EntryPoint>(workflowEntryPoints, EntryPoint),
-};
+} as const;
 
 // ── Backend kinds ───────────────────────────────────────────────────────────
 
@@ -162,6 +174,7 @@ export type VcsKind = Data.TaggedEnum<{
   jj: {};
   unknown: {};
 }>;
+/** Constructor bundle for {@link VcsKind} tagged values. */
 export const VcsKind = Data.taggedEnum<VcsKind>();
 
 /** Resolve a persisted/override VCS spelling; anything else is `unknown`. */
@@ -182,6 +195,7 @@ export type ForgeKind = Data.TaggedEnum<{
   bitbucket: {};
   unknown: {};
 }>;
+/** Constructor bundle for {@link ForgeKind} tagged values. */
 export const ForgeKind = Data.taggedEnum<ForgeKind>();
 
 /** Resolve a persisted/override forge spelling; anything else is `unknown`. */

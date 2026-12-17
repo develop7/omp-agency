@@ -242,14 +242,29 @@ function firstDuplicate(values: string[]): Option.Option<string> {
  * boundary — so EVERY write path (step-end, the corrective `step` record, and
  * the typed `set steps` setter) shares one check.
  */
+/** Extract a tagged value's wire spelling without trusting its shape. */
+function tagOf(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null || !("_tag" in value))
+    return undefined;
+  return typeof value._tag === "string" ? value._tag : undefined;
+}
+
 export function validStep(step: Step): Result.Result<Step, string> {
-  const name = stepNameCodec.valid(wire(step.name));
+  const nameTag = tagOf(step.name);
+  const name =
+    nameTag === undefined
+      ? Result.fail(`state: unknown step '${String(step.name)}'`)
+      : stepNameCodec.valid(nameTag);
   if (Result.isFailure(name)) return Result.fail(name.failure);
-  const status = stepStatusCodec.valid(wire(step.status));
+  const statusTag = tagOf(step.status);
+  const status =
+    statusTag === undefined
+      ? Result.fail(`state: invalid step status '${String(step.status)}'`)
+      : stepStatusCodec.valid(statusTag);
   if (Result.isFailure(status)) return Result.fail(status.failure);
-  return step.status._tag === "skipped" && Option.isNone(step.reason)
+  return status.success._tag === "skipped" && Option.isNone(step.reason)
     ? Result.fail(
-        `state: step '${wire(step.name)}' is skipped but has no reason — record why it did not run`,
+        `state: step '${name.success._tag}' is skipped but has no reason — record why it did not run`,
       )
     : Result.succeed(step);
 }
@@ -359,22 +374,14 @@ function parseJob(value: Json): Result.Result<Job, string> {
   // Field checks run in validJob's exact order over the raw decoded strings,
   // so a malformed job reports the same first error without fabricating a
   // typed StepName before it is validated.
-  if (id.success === "") return Result.fail("state: job id must be non-empty");
-  if (name.success === "")
-    return Result.fail("state: job name must be non-empty");
-  const named = stepNameCodec.valid(step.success);
+  const named = validateJobFields({
+    id: id.success,
+    name: name.success,
+    step: Result.succeed(step.success),
+    startedAt: startedAt.success,
+    finishedAt: Option.map(finished, (record) => record.finishedAt),
+  });
   if (Result.isFailure(named)) return Result.fail(named.failure);
-  if (!isCanonicalIso(startedAt.success))
-    return Result.fail(`state: invalid timestamp '${startedAt.success}'`);
-  if (Option.isSome(finished)) {
-    const record = finished.value;
-    if (!isCanonicalIso(record.finishedAt))
-      return Result.fail(`state: invalid timestamp '${record.finishedAt}'`);
-    if (record.finishedAt < startedAt.success)
-      return Result.fail(
-        `state: job '${id.success}' finishedAt '${record.finishedAt}' precedes startedAt '${startedAt.success}'`,
-      );
-  }
 
   return Result.succeed({
     id: id.success,
@@ -386,6 +393,42 @@ function parseJob(value: Json): Result.Result<Job, string> {
   });
 }
 
+type JobFields = {
+  readonly id: string;
+  readonly name: string;
+  /** Wire spelling to validate, or the malformed-value failure for it. */
+  readonly step: Result.Result<string, string>;
+  readonly startedAt: string;
+  readonly finishedAt: Option.Option<string>;
+};
+
+/**
+ * The shared job field contract, enforced in one order by both `parseJob`
+ * (over raw decoded strings) and `validJob` (over typed job fields): id
+ * non-empty, name non-empty, step known, startedAt canonical, finishedAt
+ * canonical and not before startedAt.
+ */
+function validateJobFields(fields: JobFields): Result.Result<StepName, string> {
+  if (fields.id === "") return Result.fail("state: job id must be non-empty");
+  if (fields.name === "")
+    return Result.fail("state: job name must be non-empty");
+  if (Result.isFailure(fields.step)) return Result.fail(fields.step.failure);
+  const named = stepNameCodec.valid(fields.step.success);
+  if (Result.isFailure(named)) return Result.fail(named.failure);
+  if (!isCanonicalIso(fields.startedAt))
+    return Result.fail(`state: invalid timestamp '${fields.startedAt}'`);
+  if (Option.isSome(fields.finishedAt)) {
+    const finishedAt = fields.finishedAt.value;
+    if (!isCanonicalIso(finishedAt))
+      return Result.fail(`state: invalid timestamp '${finishedAt}'`);
+    if (finishedAt < fields.startedAt)
+      return Result.fail(
+        `state: job '${fields.id}' finishedAt '${finishedAt}' precedes startedAt '${fields.startedAt}'`,
+      );
+  }
+  return Result.succeed(named.success);
+}
+
 /**
  * Structural invariants shared by parse and append. Every job's start must be
  * a canonical UTC string: later comparisons (resolveJob's clamp included)
@@ -395,22 +438,21 @@ function parseJob(value: Json): Result.Result<Job, string> {
  * Unfinished jobs carry no interval.
  */
 export function validJob(job: Job): Result.Result<void, string> {
-  if (job.id === "") return Result.fail("state: job id must be non-empty");
-  if (job.name === "") return Result.fail("state: job name must be non-empty");
-  const named = stepNameCodec.valid(wire(job.step));
-  if (Result.isFailure(named)) return Result.fail(named.failure);
-  if (!isCanonicalIso(job.startedAt))
-    return Result.fail(`state: invalid timestamp '${job.startedAt}'`);
-  const finished = job.finished;
-  if (Option.isNone(finished)) return Result.succeed(undefined);
-  const record = finished.value;
-  if (!isCanonicalIso(record.finishedAt))
-    return Result.fail(`state: invalid timestamp '${record.finishedAt}'`);
-  if (record.finishedAt < job.startedAt)
-    return Result.fail(
-      `state: job '${job.id}' finishedAt '${record.finishedAt}' precedes startedAt '${job.startedAt}'`,
-    );
-  return Result.succeed(undefined);
+  const stepTag = tagOf(job.step);
+  const step =
+    stepTag === undefined
+      ? Result.fail(`state: unknown step '${String(job.step)}'`)
+      : Result.succeed(stepTag);
+  const valid = validateJobFields({
+    id: job.id,
+    name: job.name,
+    step,
+    startedAt: job.startedAt,
+    finishedAt: Option.map(job.finished, (record) => record.finishedAt),
+  });
+  return Result.isFailure(valid)
+    ? Result.fail(valid.failure)
+    : Result.succeed(undefined);
 }
 
 /**
@@ -758,33 +800,23 @@ function parseDeadline(job: Job): Deadline {
     : Deadline.epoch({ epoch: epoch.success });
 }
 
-/** Both stall and unparsable-deadline facts derived from one deadline decode. */
-export type DeadlineStatus = {
-  readonly stalled: boolean;
-  readonly unparsable: Option.Option<string>;
-};
+/** Stall and unparsable-deadline facts derived from one deadline decode. */
+export type DeadlineStatus = Data.TaggedEnum<{
+  None: {};
+  Unparsable: { readonly raw: string };
+  Ok: {};
+  Stalled: {};
+}>;
+/** Constructor bundle for {@link DeadlineStatus} tagged values. */
+export const DeadlineStatus = Data.taggedEnum<DeadlineStatus>();
 
 /** Decode a job's deadline once for stall evaluation and diagnostics. */
 export function deadlineStatus(nowEpoch: number, job: Job): DeadlineStatus {
   return Match.valueTags(parseDeadline(job), {
-    none: () => ({ stalled: false, unparsable: Option.none() }),
-    unparsable: (value) => ({
-      stalled: false,
-      unparsable: Option.some(value.raw),
-    }),
-    epoch: (value) => ({
-      stalled: value.epoch < nowEpoch,
-      unparsable: Option.none(),
-    }),
-  });
-}
-
-/** The raw stored deadline when it cannot be parsed; `None` otherwise. */
-export function unparsableDeadline(job: Job): Option.Option<string> {
-  return Match.valueTags(parseDeadline(job), {
-    none: () => Option.none(),
-    unparsable: (value) => Option.some(value.raw),
-    epoch: () => Option.none(),
+    none: () => DeadlineStatus.None(),
+    unparsable: (value) => DeadlineStatus.Unparsable({ raw: value.raw }),
+    epoch: (value) =>
+      value.epoch < nowEpoch ? DeadlineStatus.Stalled() : DeadlineStatus.Ok(),
   });
 }
 

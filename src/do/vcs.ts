@@ -30,6 +30,7 @@ export type DirtyState = Data.TaggedEnum<{
   NoVcsDetected: {};
   InspectionFailed: { readonly outcome: Outcome.OpOutcome };
 }>;
+/** Constructor bundle for {@link DirtyState} tagged values. */
 export const Dirty = Data.taggedEnum<DirtyState>();
 
 type Remote = {
@@ -144,6 +145,7 @@ export type VcsOp = Data.TaggedEnum<{
   RefreshDefaultBranch: {};
   FastForwardIfSafe: {};
 }>;
+/** Constructor bundle for {@link VcsOp} tagged values. */
 export const VcsOp = Data.taggedEnum<VcsOp>();
 
 const operationNames = [

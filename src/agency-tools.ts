@@ -10,7 +10,7 @@ import {
   workflowEntryPoints,
   workflowSteps,
   workflowStatuses,
-} from "./vocabularies.js";
+} from "./vocabulary-names.js";
 import { toolResult } from "./tool-results.js";
 import { renderResult } from "./tool-result-renderer.js";
 
