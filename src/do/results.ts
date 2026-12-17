@@ -730,10 +730,14 @@ export function loadState(
   });
 }
 
+// The `"now"` sentinel resolves to the current driver time; any other value is
+// an explicit timestamp passed through verbatim.
 function resolveNow(value: string): Effect.Effect<string> {
   return value === "now" ? Effect.sync(nowIso) : Effect.succeed(value);
 }
 
+// Only the `"done"` step drives workflow terminal status; finishing any other
+// step leaves the workflow lifecycle untouched.
 function terminalize(
   name: string,
   status: string,

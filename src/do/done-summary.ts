@@ -282,6 +282,10 @@ function timedPending(
   });
 }
 
+// Steps consuming at least this share of total duration are rendered bold
+// and listed as dominant; below it, timing emphasis would be noise.
+const dominantPercentThreshold = 30;
+
 function renderTimedRow(totalDuration: number, item: DoneRow): string {
   const step = item.step;
   const seconds = item.seconds;
@@ -300,7 +304,7 @@ function renderTimedRow(totalDuration: number, item: DoneRow): string {
   const bold =
     step.status !== "skipped" &&
     totalDuration > 0 &&
-    Math.floor((seconds * 100) / totalDuration) >= 30;
+    Math.floor((seconds * 100) / totalDuration) >= dominantPercentThreshold;
   const durationText = bold ? `**${fmtDur(seconds)}**` : fmtDur(seconds);
   const verification = escapeVerification(step.verification);
   return `| ${step.name} | ${icon} | ${durationText} | ${verification} |`;
@@ -324,7 +328,8 @@ function dominantName(
   item: { step: State.Step; seconds: number },
 ): string | null {
   return totalDuration > 0 &&
-    Math.floor((item.seconds * 100) / totalDuration) >= 30
+    Math.floor((item.seconds * 100) / totalDuration) >=
+      dominantPercentThreshold
     ? item.step.name
     : null;
 }
