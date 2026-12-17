@@ -106,43 +106,54 @@ function openState(location: StoreIdentity, create: boolean): DatabaseSync {
   if (create)
     mkdirSync(dirname(location.dbPath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(location.dbPath, { readOnly: !create });
-  db.exec("PRAGMA busy_timeout = 5000");
-  const version = schemaVersion(db);
-  if (version !== 1 && (version > 1 || !create))
-    throw new Error(
-      `state: unsupported schema version ${version} at ${location.dbPath}`,
-    );
-  if (!create) return db;
-  const journalMode = pragmaValue(
-    db,
-    "PRAGMA journal_mode = WAL",
-    "journal_mode",
-  );
-  if (typeof journalMode !== "string" || journalMode.toLowerCase() !== "wal")
-    throw new Error(`state: SQLite WAL mode unavailable at ${location.dbPath}`);
-  db.exec("PRAGMA synchronous = FULL");
-  if (version < 1) {
-    runImmediate(
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    const version = schemaVersion(db);
+    if (version !== 1 && (version > 1 || !create))
+      throw new Error(
+        `state: unsupported schema version ${version} at ${location.dbPath}`,
+      );
+    if (!create) return db;
+    const journalMode = pragmaValue(
       db,
-      {
-        dbPath: location.dbPath,
-        failure: "schema initialization",
-        wrapBegin: false,
-      },
-      () => {
-        const currentVersion = schemaVersion(db);
-        if (currentVersion === 0) {
-          db.exec(SCHEMA_SQL);
-          db.exec("PRAGMA user_version = 1");
-        } else if (currentVersion !== 1) {
-          throw new Error(
-            `state: unsupported schema version ${currentVersion} at ${location.dbPath}`,
-          );
-        }
-      },
+      "PRAGMA journal_mode = WAL",
+      "journal_mode",
     );
+    if (typeof journalMode !== "string" || journalMode.toLowerCase() !== "wal")
+      throw new Error(
+        `state: SQLite WAL mode unavailable at ${location.dbPath}`,
+      );
+    db.exec("PRAGMA synchronous = FULL");
+    if (version < 1) {
+      runImmediate(
+        db,
+        {
+          dbPath: location.dbPath,
+          failure: "schema initialization",
+          wrapBegin: false,
+        },
+        () => {
+          const currentVersion = schemaVersion(db);
+          if (currentVersion === 0) {
+            db.exec(SCHEMA_SQL);
+            db.exec("PRAGMA user_version = 1");
+          } else if (currentVersion !== 1) {
+            throw new Error(
+              `state: unsupported schema version ${currentVersion} at ${location.dbPath}`,
+            );
+          }
+        },
+      );
+    }
+    return db;
+  } catch (error) {
+    try {
+      db.close();
+    } catch {
+      // Preserve the original open failure; the handle may already be closed.
+    }
+    throw error;
   }
-  return db;
 }
 
 function readRow(db: DatabaseSync, workspacePath: string): string | null {
