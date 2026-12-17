@@ -994,4 +994,3 @@ export function readLegacyState(
       ),
   );
 }
-

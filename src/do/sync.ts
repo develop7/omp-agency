@@ -373,4 +373,3 @@ function noFeatureBranch(
           "       checkout the feature branch first, or pass --base <branch> explicitly."),
   );
 }
-
