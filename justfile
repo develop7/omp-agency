@@ -21,7 +21,7 @@ node-deps:
 # OMP's own zod builder (the @oh-my-pi/omptype facade, pinned to the OMP
 # version) and the real API. npm ci is deterministic from the committed
 # lockfile.
-test-tools: build nickel-build node-deps
+test-tools: build nickel-build
     {{ nix_shell }} esbuild src/agency-tools.ts --bundle --format=esm --platform=node --packages=external --external:../dist/agency-api.js --external:../nickel-vm/scripts/workflow-runtime.mjs --outfile=dist/agency-tools.mjs
     {{ nix_shell }} npm run test:tools
 
@@ -77,7 +77,7 @@ workflow-vocabulary:
 
 # Build the CLI/API bundles from the TypeScript sources.
 # Keep the checkout's generated vocabulary current for TypeScript consumers too.
-build: workflow-vocabulary
+build: workflow-vocabulary node-deps
     mkdir -p dist
     {{ nix_shell }} esbuild src/do/api.ts --bundle --format=esm --platform=node --outfile=dist/agency-api.js
     {{ nix_shell }} esbuild src/do/cli.ts --bundle --format=esm --platform=node --outfile=dist/agency-do.js
