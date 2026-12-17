@@ -64,6 +64,8 @@ function parseVcsRead(args: string[]): Result.Result<Vcs.VcsOp, string> {
   const parsed = Vcs.parseVcsOp(args);
   if (Result.isFailure(parsed)) return parsed;
   const operation = parsed.success;
+  // Fetch mutates remote-tracking refs, so vcs_read rejects it with a
+  // dedicated redirect to sync rather than the generic write-only message.
   if (operation._tag === "Fetch") {
     return Result.fail(
       "vcs_read: fetch updates remote-tracking refs; use agency_driver sync instead",
