@@ -10,6 +10,7 @@ import type { WorkflowContext } from "./context.js";
 import * as Forge from "./forge.js";
 import { formatEpochIso, isoToEpoch, nowIso } from "./iso.js";
 import * as Outcome from "./outcome.js";
+import { errorText, failText, failWithCode } from "./outcome.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Vcs from "./vcs.js";
@@ -656,7 +657,7 @@ export function jsonValueFor(
     try {
       return Result.succeed(JSON.parse(value) as unknown);
     } catch (error) {
-      return Result.fail(messageText(error));
+      return Result.fail(errorText(error));
     }
   }
   if (booleanFields.includes(field)) {
@@ -739,14 +740,6 @@ function isActiveRun(state: State.State): boolean {
   return state.active === "working" || state.active === "waiting";
 }
 
-function failText(message: string): Outcome.OpOutcome {
-  return Outcome.failure(1, `${message}\n`);
-}
-
-function failWithCode(code: number, message: string): Outcome.OpOutcome {
-  return Outcome.failure(code, `${message}\n`);
-}
-
 function objectValue(fields: [string, unknown][]): unknown {
   return Object.fromEntries(fields);
 }
@@ -765,6 +758,3 @@ function recordedStepValue(state: State.State): unknown {
   ]);
 }
 
-function messageText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

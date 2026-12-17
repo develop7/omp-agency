@@ -7,6 +7,7 @@ import type { WorkflowContext } from "./context.js";
 import * as Forge from "./forge.js";
 import { nowIso } from "./iso.js";
 import * as Outcome from "./outcome.js";
+import { errorText, failText, failWithCode } from "./outcome.js";
 import * as Results from "./results.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
@@ -140,7 +141,7 @@ function failSync(
         (): Result.Result<void, string> => Result.succeed(undefined),
       ),
       (error): Effect.Effect<Result.Result<void, string>> =>
-        Effect.succeed(Result.fail(messageText(error))),
+        Effect.succeed(Result.fail(errorText(error))),
     );
     if (Result.isFailure(written)) {
       return Outcome.append(
@@ -371,14 +372,3 @@ function noFeatureBranch(
   );
 }
 
-function failText(message: string): Outcome.OpOutcome {
-  return Outcome.failure(1, `${message}\n`);
-}
-
-function failWithCode(code: number, message: string): Outcome.OpOutcome {
-  return Outcome.failure(code, `${message}\n`);
-}
-
-function messageText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

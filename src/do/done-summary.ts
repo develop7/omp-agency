@@ -7,6 +7,7 @@ import * as Args from "./args.js";
 import type { WorkflowContext } from "./context.js";
 import { isoToEpoch, nowIso } from "./iso.js";
 import * as Outcome from "./outcome.js";
+import { failText } from "./outcome.js";
 import * as Results from "./results.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
@@ -386,6 +387,3 @@ function escapeVerification(value: string): string {
   return value.replaceAll("\n", " ").replaceAll("|", "\\|");
 }
 
-function failText(message: string): Outcome.OpOutcome {
-  return Outcome.failure(1, `${message}\n`);
-}

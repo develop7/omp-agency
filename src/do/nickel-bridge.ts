@@ -5,6 +5,7 @@
 import * as Result from "effect/Result";
 import type { WorkflowContext } from "./context.js";
 import * as Outcome from "./outcome.js";
+import { errorText } from "./outcome.js";
 import type * as Sys from "./sys.js";
 
 export function bridgePath(bundle: string): string {
@@ -45,10 +46,9 @@ export function bridgeOutcome(result: Sys.ExecResult): Outcome.OpOutcome {
   try {
     parsed = JSON.parse(result.stdout);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     return Outcome.failure(
       1,
-      `nickel-cli: invalid bridge response: ${message}\n`,
+      `nickel-cli: invalid bridge response: ${errorText(error)}\n`,
     );
   }
   const decoded = decodeBridge(parsed);

@@ -11,6 +11,7 @@ import * as DoneReport from "./done-summary.js";
 import * as Forge from "./forge.js";
 import * as NickelRuntime from "./nickel-runtime.js";
 import * as Outcome from "./outcome.js";
+import { errorText } from "./outcome.js";
 import * as Results from "./results.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
@@ -693,10 +694,6 @@ function parseError(code: number, message: string): ParseError {
   return { code, message };
 }
 
-function messageText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 // Resolve execution context. Only a parsed restarting driver init may discard
 // unreadable persisted state; all other operations fail before dispatch.
 export function resolveWorkflowContext(
@@ -719,7 +716,7 @@ export function resolveWorkflowContext(
         (defect): Effect.Effect<Result.Result<string, string>> =>
           Effect.succeed(
             Result.fail(
-              `workflow: workspace directory '${workspace}' does not exist or is unreadable: ${messageText(defect)}`,
+              `workflow: workspace directory '${workspace}' does not exist or is unreadable: ${errorText(defect)}`,
             ),
           ),
       );

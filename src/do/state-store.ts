@@ -13,15 +13,12 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Context, Layer } from "effect";
 import type { StoreIdentity } from "./context.js";
+import { errorText } from "./outcome.js";
 
 const UPSERT_SQL =
   "INSERT INTO run(workspace_path, state_json) VALUES (?, ?) ON CONFLICT(workspace_path) DO UPDATE SET state_json = excluded.state_json";
 const SCHEMA_SQL =
   "CREATE TABLE IF NOT EXISTS run (workspace_path TEXT PRIMARY KEY, state_json TEXT NOT NULL) STRICT";
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 type ImmediateFailure = "schema initialization" | "write" | "transaction";
 
