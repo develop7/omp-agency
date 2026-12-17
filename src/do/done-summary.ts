@@ -310,8 +310,7 @@ function dominantName(
   item: { step: State.Step; seconds: number },
 ): string | null {
   return totalDuration > 0 &&
-    Math.floor((item.seconds * 100) / totalDuration) >=
-      dominantPercentThreshold
+    Math.floor((item.seconds * 100) / totalDuration) >= dominantPercentThreshold
     ? item.step.name
     : null;
 }
@@ -376,4 +375,3 @@ function rowValue(row: DoneRow): unknown {
 function escapeVerification(value: string): string {
   return value.replaceAll("\n", " ").replaceAll("|", "\\|");
 }
-

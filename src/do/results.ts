@@ -771,4 +771,3 @@ function recordedStepValue(state: State.State): unknown {
     ["pendingStep", fromMaybeJson(State.stateGetJson("pendingStep", state))],
   ]);
 }
-
