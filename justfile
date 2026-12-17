@@ -22,8 +22,6 @@ node-deps:
 # version) and the real API. npm ci is deterministic from the committed
 # lockfile.
 test-tools: build nickel-build node-deps
-    {{ nix_shell }} esbuild src/do/api.ts --bundle --format=esm --platform=node --packages=external --outfile=dist/agency-api.js
-    {{ nix_shell }} esbuild src/do/cli.ts --bundle --format=esm --platform=node --packages=external --outfile=dist/agency-do.js
     {{ nix_shell }} esbuild src/agency-tools.ts --bundle --format=esm --platform=node --packages=external --external:../dist/agency-api.js --external:../nickel-vm/scripts/workflow-runtime.mjs --outfile=dist/agency-tools.mjs
     {{ nix_shell }} npm run test:tools
 
@@ -80,8 +78,8 @@ workflow-vocabulary:
 # Keep the checkout's generated vocabulary current for TypeScript consumers too.
 build: workflow-vocabulary
     mkdir -p dist
-    {{ nix_shell }} esbuild src/do/api.ts --bundle --format=esm --platform=node --packages=external --outfile=dist/agency-api.js
-    {{ nix_shell }} esbuild src/do/cli.ts --bundle --format=esm --platform=node --packages=external --outfile=dist/agency-do.js
+    {{ nix_shell }} esbuild src/do/api.ts --bundle --format=esm --platform=node --outfile=dist/agency-api.js
+    {{ nix_shell }} esbuild src/do/cli.ts --bundle --format=esm --platform=node --outfile=dist/agency-do.js
 
 # Full CI: bats + typed tool boundary + TS core and VM unit tests + all quality gates.
 ci: test test-vm lint lint-workflows lint-skills fmt-check runtime-check
