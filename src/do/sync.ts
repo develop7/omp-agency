@@ -13,6 +13,7 @@ import * as Results from "./results.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Vcs from "./vcs.js";
+import { StepName, StepStatus, WorkflowStatus } from "../vocabularies.js";
 
 /** Parsed sync flags: VCS opt-out, explicit base, and stack policy. */
 export type SyncOptions = {
@@ -34,7 +35,7 @@ export function run(
     }
     const phases = fetched.success;
     const inspected = options.noVcs ? null : yield* Vcs.inspectDirty(context);
-    if (inspected !== null && inspected._tag === "InspectionFailed") {
+    if (inspected !== null && Vcs.Dirty.$is("InspectionFailed")(inspected)) {
       return yield* failSync(
         context,
         Outcome.append(phaseOutput(phases), inspected.outcome),
@@ -54,7 +55,7 @@ export function run(
     }
     const base = resolved.success;
     const dirtyWarning: Outcome.OpOutcome =
-      inspected !== null && inspected._tag === "DirtyDetected"
+      inspected !== null && Vcs.Dirty.$is("DirtyDetected")(inspected)
         ? Outcome.failure(
             0,
             "Dirty tree detected. Continuing will create a fresh branch on top of these changes. If you wanted the agent to extend your WIP in place without touching git, re-run with --no-vcs.\n",
@@ -98,9 +99,10 @@ function fetchPhase(
     if (refreshed.exit !== 0) {
       return Result.fail(Outcome.append(quietFetch, quietRefresh));
     }
-    const forwarded = yield* Vcs.runVcsOp(context, {
-      _tag: "FastForwardIfSafe",
-    });
+    const forwarded = yield* Vcs.runVcsOp(
+      context,
+      Vcs.VcsOp.FastForwardIfSafe(),
+    );
     if (forwarded.exit !== 0) {
       return Result.fail(
         Outcome.append(Outcome.append(quietFetch, quietRefresh), forwarded),
@@ -139,7 +141,7 @@ function failSync(
       Effect.map(
         State.writeState(
           context,
-          State.finishWorkflow("failed", existing.success.value),
+          State.finishWorkflow(WorkflowStatus.failed(), existing.success.value),
         ),
         (): Result.Result<void, string> => Result.succeed(undefined),
       ),
@@ -260,8 +262,8 @@ function recordPhase(
     };
     const fetchState = options.noVcs ? "fetch skipped" : "fetch ok";
     const step: State.Step = {
-      name: "sync",
-      status: "passed",
+      name: StepName.sync(),
+      status: StepStatus.passed(),
       verification: `${fetchState}; vcs=${Vcs.vcsName(context.vcs)}; forge=${Forge.forgeName(context.forge)}; noVcs=${options.noVcs}; base=${resolved.base}`,
       startedAt,
       completedAt: completed,
@@ -284,19 +286,18 @@ function recordPhase(
 }
 
 function quietResult(result: Outcome.OpOutcome): Outcome.OpOutcome {
-  if (result.output._tag === "Passthrough") return result;
+  if (Outcome.Output.$is("Passthrough")(result.output)) return result;
   const output = result.output.output;
   return {
     exit: result.exit,
     value: null,
-    output: {
-      _tag: "Captured",
+    output: Outcome.Output.Captured({
       output: {
         stdout: "",
         stderr: output.stderr,
         stderrFirst: output.stderr !== "",
       },
-    },
+    }),
   };
 }
 

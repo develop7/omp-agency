@@ -2,8 +2,10 @@
 // Agency.Scripts.Do.DoneSummary).
 
 import { Effect } from "effect";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { StepName, wire } from "../vocabularies.js";
 import * as Args from "./args.js";
 import type { WorkflowContext } from "./context.js";
 import { isoToEpoch, nowIso } from "./iso.js";
@@ -22,12 +24,12 @@ export type DoneRow = {
 // Computed done facts, independent from either output representation.
 export type DoneSummary = {
   rows: DoneRow[];
-  pending: Option.Option<{ name: string; seconds: number }>;
+  pending: Option.Option<{ name: StepName; seconds: number }>;
   totalSeconds: number;
-  slowest: Option.Option<{ name: string; seconds: number }>;
-  dominant: string[];
+  slowest: Option.Option<{ name: StepName; seconds: number }>;
+  dominant: StepName[];
   skipped: string[];
-  failed: string[];
+  failed: StepName[];
   jobs: State.Job[];
 };
 
@@ -121,7 +123,7 @@ export function compute(
       if (Result.isFailure(item)) return Result.fail(item.failure);
       rows.push(item.success);
     }
-    let pending: Option.Option<{ name: string; seconds: number }> =
+    let pending: Option.Option<{ name: StepName; seconds: number }> =
       Option.none();
     if (Option.isSome(state.pendingStep)) {
       const timedPendingResult = timedPending(now, state.pendingStep.value);
@@ -131,7 +133,9 @@ export function compute(
       pending = Option.some(timedPendingResult.success);
     }
     const totalDuration = Math.max(0, totalEnd.success - totalStart.success);
-    const nonSkipped = rows.filter((item) => item.step.status !== "skipped");
+    const nonSkipped = rows.filter(
+      (item) => item.step.status._tag !== "skipped",
+    );
     const durations = nonSkipped.map((item) => ({
       step: item.step,
       seconds: item.seconds,
@@ -142,10 +146,10 @@ export function compute(
       .filter(Option.isSome)
       .map((name) => name.value);
     const skipped = rows
-      .filter((item) => item.step.status === "skipped")
+      .filter((item) => item.step.status._tag === "skipped")
       .map((item) => skippedName(item.step));
     const failed = rows
-      .filter((item) => item.step.status === "failed")
+      .filter((item) => item.step.status._tag === "failed")
       .map((item) => item.step.name);
     return Result.succeed({
       rows,
@@ -167,7 +171,7 @@ export function renderMarkdown(summary: DoneSummary): string {
   );
   const pendingRows = Option.isSome(summary.pending)
     ? [
-        `| ${summary.pending.value.name} | ⋯ | ${fmtDur(summary.pending.value.seconds)} | (in progress) |`,
+        `| ${wire(summary.pending.value.name)} | ⋯ | ${fmtDur(summary.pending.value.seconds)} | (in progress) |`,
       ]
     : [];
   const rows = [...completedRows, ...pendingRows];
@@ -180,7 +184,7 @@ export function renderMarkdown(summary: DoneSummary): string {
     fmtDur(summary.totalSeconds) +
     "** | |\n\n";
   const slowLine = Option.isSome(summary.slowest)
-    ? `**Slowest step**: \`${summary.slowest.value.name}\` (${fmtDur(summary.slowest.value.seconds)})\n`
+    ? `**Slowest step**: \`${wire(summary.slowest.value.name)}\` (${fmtDur(summary.slowest.value.seconds)})\n`
     : "";
   const jobsSection =
     summary.jobs.length === 0
@@ -205,13 +209,13 @@ function jobRow(job: State.Job): string {
     " | " +
     escapeVerification(job.name) +
     " | " +
-    job.step +
+    wire(job.step) +
     " | " +
     escapeVerification(job.startedAt) +
     " | " +
     escapeVerification(Option.getOrElse(job.deadline, () => "—")) +
     " | " +
-    (Option.isSome(finished) ? finished.value.outcome : "—") +
+    (Option.isSome(finished) ? wire(finished.value.outcome) : "—") +
     " | " +
     (Option.isSome(finished) && Option.isSome(finished.value.verification)
       ? escapeVerification(finished.value.verification.value)
@@ -224,7 +228,7 @@ function jobRow(job: State.Job): string {
 export function renderFacts(summary: DoneSummary): string {
   const slowestName = Option.match(summary.slowest, {
     onNone: () => "",
-    onSome: (slowest) => slowest.name,
+    onSome: (slowest) => wire(slowest.name),
   });
   const slowestSeconds = Option.match(summary.slowest, {
     onNone: () => 0,
@@ -232,16 +236,16 @@ export function renderFacts(summary: DoneSummary): string {
   });
   const pendingName = Option.match(summary.pending, {
     onNone: () => "",
-    onSome: (pending) => pending.name,
+    onSome: (pending) => wire(pending.name),
   });
   return (
     "\n<<<FACTS\n" +
     `totalSeconds=${summary.totalSeconds}\n` +
     `slowestStep=${slowestName}\n` +
     `slowestSeconds=${slowestSeconds}\n` +
-    `dominantSteps=${summary.dominant.join(",")}\n` +
+    `dominantSteps=${summary.dominant.map(wire).join(",")}\n` +
     `skippedSteps=${summary.skipped.join(",")}\n` +
-    `failedSteps=${summary.failed.join(",")}\n` +
+    `failedSteps=${summary.failed.map(wire).join(",")}\n` +
     `pendingStep=${pendingName}\n` +
     "FACTS\n"
   );
@@ -261,7 +265,7 @@ function timedStep(step: State.Step): Result.Result<DoneRow, string> {
 function timedPending(
   now: string,
   pending: State.PendingStep,
-): Result.Result<{ name: string; seconds: number }, string> {
+): Result.Result<{ name: StepName; seconds: number }, string> {
   const started = isoToEpoch(pending.startedAt);
   const ended = isoToEpoch(now);
   if (Result.isFailure(started)) return Result.fail(started.failure);
@@ -279,31 +283,24 @@ const dominantPercentThreshold = 30;
 function renderTimedRow(totalDuration: number, item: DoneRow): string {
   const step = item.step;
   const seconds = item.seconds;
-  let icon: string;
-  switch (step.status) {
-    case "passed":
-      icon = "✓";
-      break;
-    case "failed":
-      icon = "✗";
-      break;
-    case "skipped":
-      icon = "—";
-      break;
-  }
+  const icon = Match.valueTags(step.status, {
+    passed: () => "✓",
+    failed: () => "✗",
+    skipped: () => "—",
+  });
   const bold =
-    step.status !== "skipped" &&
+    step.status._tag !== "skipped" &&
     totalDuration > 0 &&
     Math.floor((seconds * 100) / totalDuration) >= dominantPercentThreshold;
   const durationText = bold ? `**${fmtDur(seconds)}**` : fmtDur(seconds);
   const verification = escapeVerification(step.verification);
-  return `| ${step.name} | ${icon} | ${durationText} | ${verification} |`;
+  return `| ${wire(step.name)} | ${icon} | ${durationText} | ${verification} |`;
 }
 
 function slowestStep(
   values: { step: State.Step; seconds: number }[],
-): Option.Option<{ name: string; seconds: number }> {
-  let best: Option.Option<{ name: string; seconds: number }> = Option.none();
+): Option.Option<{ name: StepName; seconds: number }> {
+  let best: Option.Option<{ name: StepName; seconds: number }> = Option.none();
   for (const item of values) {
     best =
       Option.isNone(best) || item.seconds > best.value.seconds
@@ -316,7 +313,7 @@ function slowestStep(
 function dominantName(
   totalDuration: number,
   item: { step: State.Step; seconds: number },
-): Option.Option<string> {
+): Option.Option<StepName> {
   return totalDuration > 0 &&
     Math.floor((item.seconds * 100) / totalDuration) >= dominantPercentThreshold
     ? Option.some(item.step.name)
@@ -324,7 +321,7 @@ function dominantName(
 }
 
 function skippedName(step: State.Step): string {
-  return `${step.name}:${Option.getOrElse(step.reason, () => "unspecified")}`;
+  return `${wire(step.name)}:${Option.getOrElse(step.reason, () => "unspecified")}`;
 }
 
 /** Format a duration in seconds as seconds or minutes+seconds. */
@@ -338,39 +335,39 @@ function summaryValue(state: State.State, summary: DoneSummary): unknown {
   const pendingStep = Option.match(summary.pending, {
     onNone: () => null,
     onSome: (pending) => ({
-      name: pending.name,
+      name: wire(pending.name),
       seconds: pending.seconds,
     }),
   });
   const slowest = Option.match(summary.slowest, {
     onNone: () => null,
     onSome: (slowest) => ({
-      name: slowest.name,
+      name: wire(slowest.name),
       seconds: slowest.seconds,
     }),
   });
   return {
     workflow: {
-      workflow: state.workflow,
+      workflow: wire(state.workflow),
       startedAt: state.startedAt,
-      active: state.active,
-      status: state.status,
+      active: wire(state.active),
+      status: wire(state.status),
     },
     steps: summary.rows.map(rowValue),
     pendingStep,
     jobs: summary.jobs.map(State.jobJson),
     totalSeconds: summary.totalSeconds,
     slowest,
-    dominantSteps: summary.dominant,
+    dominantSteps: summary.dominant.map(wire),
     skippedSteps: summary.skipped,
-    failedSteps: summary.failed,
+    failedSteps: summary.failed.map(wire),
   };
 }
 
 function rowValue(row: DoneRow): unknown {
   const value: Record<string, unknown> = {
-    name: row.step.name,
-    status: row.step.status,
+    name: wire(row.step.name),
+    status: wire(row.step.status),
     verification: row.step.verification,
     startedAt: row.step.startedAt,
     completedAt: row.step.completedAt,

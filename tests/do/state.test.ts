@@ -8,6 +8,15 @@ import * as Result from "effect/Result";
 import * as Ops from "../../src/do/ops.js";
 import * as Results from "../../src/do/results.js";
 import * as State from "../../src/do/state.js";
+import {
+  ActiveStatus,
+  EntryPoint,
+  JobOutcome,
+  StepName,
+  StepStatus,
+  WorkflowStatus,
+  wire,
+} from "../../src/vocabularies.js";
 import type { StoreIdentity } from "../../src/do/context.js";
 import { StateStore, StateStoreLive } from "../../src/do/state-store.js";
 
@@ -49,8 +58,8 @@ function successOf<A>(result: Result.Result<A, unknown>): A {
 }
 
 function step(
-  name: string,
-  status: State.StepStatus,
+  name: StepName,
+  status: StepStatus,
   verification: string,
   startedAt: string,
   completedAt: string,
@@ -62,12 +71,12 @@ function step(
 const fullJob: State.Job = {
   id: "police-pass1",
   name: "Pass 1 structure review",
-  step: "police",
+  step: StepName.police(),
   startedAt: "2026-10-16T12:00:00Z",
   deadline: Option.some("2026-10-16T12:10:00Z"),
   finished: Option.some({
     finishedAt: "2026-10-16T12:07:41Z",
-    outcome: "completed",
+    outcome: JobOutcome.completed(),
     verification: Option.some("reviewed 12 files"),
   }),
 };
@@ -203,39 +212,39 @@ describe("state codec", () => {
 
   test("terminal success makes the workflow idle", () => {
     const terminal = State.finishWorkflow(
-      "completed",
+      WorkflowStatus.completed(),
       State.initState("2024-01-01T00:00:00Z"),
     );
-    expect(terminal.active).toBe("idle");
-    expect(terminal.status).toBe("completed");
+    expect(terminal.active._tag).toBe("idle");
+    expect(terminal.status._tag).toBe("completed");
   });
 });
 
 describe("state step history", () => {
   const firstStep = step(
-    "sync",
-    "passed",
+    StepName.sync(),
+    StepStatus.passed(),
     "first recorded",
     "2024-01-01T00:00:00Z",
     "2024-01-01T00:00:00Z",
   );
   const middleStep = step(
-    "research",
-    "passed",
+    StepName.research(),
+    StepStatus.passed(),
     "middle recorded",
     "2024-01-01T00:00:01Z",
     "2024-01-01T00:00:01Z",
   );
   const lastStep = step(
-    "check",
-    "passed",
+    StepName.check(),
+    StepStatus.passed(),
     "last recorded",
     "2024-01-01T00:00:02Z",
     "2024-01-01T00:00:02Z",
   );
   const nextStep = step(
-    "evidence",
-    "passed",
+    StepName.evidence(),
+    StepStatus.passed(),
     "new record",
     "2024-01-01T00:00:03Z",
     "2024-01-01T00:00:03Z",
@@ -286,7 +295,7 @@ describe("state step history", () => {
 
   test("append rejects an unknown step name", () => {
     const result = State.appendStep(
-      { ...nextStep, name: "not-a-step" },
+      { ...nextStep, name: { _tag: "not-a-step" } as unknown as StepName },
       State.emptyState,
     );
     expect(failureOf(result)).toBe("state: unknown step 'not-a-step'");
@@ -294,7 +303,10 @@ describe("state step history", () => {
 
   test("append rejects an unknown step status", () => {
     const result = State.appendStep(
-      { ...nextStep, status: "not-a-status" as State.StepStatus },
+      {
+        ...nextStep,
+        status: { _tag: "not-a-status" } as unknown as StepStatus,
+      },
       State.emptyState,
     );
     expect(failureOf(result)).toBe("state: invalid step status 'not-a-status'");
@@ -302,7 +314,7 @@ describe("state step history", () => {
 
   test("append rejects a reasonless skipped step", () => {
     const result = State.appendStep(
-      { ...nextStep, status: "skipped", reason: Option.none() },
+      { ...nextStep, status: StepStatus.skipped(), reason: Option.none() },
       State.emptyState,
     );
     expect(failureOf(result)).toContain("no reason");
@@ -612,7 +624,7 @@ describe("state job ledger", () => {
       id: "done-filler",
       finished: Option.some({
         finishedAt: "2026-10-16T12:05:00Z",
-        outcome: "completed",
+        outcome: JobOutcome.completed(),
         verification: Option.none(),
       }),
     };
@@ -658,7 +670,7 @@ describe("state job ledger", () => {
 
     const unknown = State.resolveJob(
       "ghost",
-      "failed",
+      JobOutcome.failed(),
       Option.none(),
       "2026-10-16T12:05:00Z",
       withOpen,
@@ -668,7 +680,7 @@ describe("state job ledger", () => {
     const resolved = successOf(
       State.resolveJob(
         "police-pass2",
-        "escalated",
+        JobOutcome.escalated(),
         Option.some("escalated to owner"),
         "2026-10-16T12:05:00Z",
         withOpen,
@@ -679,14 +691,14 @@ describe("state job ledger", () => {
     expect(ended?.finished).toEqual(
       Option.some({
         finishedAt: "2026-10-16T12:05:00Z",
-        outcome: "escalated",
+        outcome: JobOutcome.escalated(),
         verification: Option.some("escalated to owner"),
       }),
     );
 
     const twice = State.resolveJob(
       "police-pass2",
-      "completed",
+      JobOutcome.completed(),
       Option.none(),
       "2026-10-16T12:06:00Z",
       resolved,
@@ -704,7 +716,7 @@ describe("do-driver job command parsing", () => {
       if (parsed.success._tag === "DriverJobStart") {
         expect(parsed.success.id).toBe("p1");
         expect(parsed.success.name).toBe("Pass 1");
-        expect(parsed.success.step).toBe("police");
+        expect(wire(parsed.success.step)).toBe("police");
         expect(Option.isNone(parsed.success.budgetMinutes)).toBe(true);
       }
     }
@@ -779,7 +791,7 @@ describe("do-driver job command parsing", () => {
       expect(parsed.success._tag).toBe("DriverJobEnd");
       if (parsed.success._tag === "DriverJobEnd") {
         expect(parsed.success.id).toBe("p1");
-        expect(parsed.success.outcome).toBe("completed");
+        expect(wire(parsed.success.outcome)).toBe("completed");
         expect(Option.isNone(parsed.success.verification)).toBe(true);
       }
     }
@@ -796,7 +808,7 @@ describe("do-driver job command parsing", () => {
     if (Result.isSuccess(parsed)) {
       expect(parsed.success._tag).toBe("DriverJobEnd");
       if (parsed.success._tag === "DriverJobEnd") {
-        expect(parsed.success.outcome).toBe("escalated");
+        expect(wire(parsed.success.outcome)).toBe("escalated");
         expect(Option.isSome(parsed.success.verification)).toBe(true);
         if (Option.isSome(parsed.success.verification)) {
           expect(parsed.success.verification.value).toBe("specs verified");
@@ -811,7 +823,7 @@ describe("do-driver job command parsing", () => {
     if (Result.isSuccess(parsed)) {
       expect(parsed.success._tag).toBe("DriverJobEnd");
       if (parsed.success._tag === "DriverJobEnd") {
-        expect(parsed.success.outcome).toBe("cancelled");
+        expect(wire(parsed.success.outcome)).toBe("cancelled");
       }
     }
   });
@@ -822,7 +834,7 @@ describe("do-driver job command parsing", () => {
     if (Result.isSuccess(parsed)) {
       expect(parsed.success._tag).toBe("DriverJobEnd");
       if (parsed.success._tag === "DriverJobEnd") {
-        expect(parsed.success.outcome).toBe("failed");
+        expect(wire(parsed.success.outcome)).toBe("failed");
       }
     }
   });

@@ -30,7 +30,7 @@ const USAGE = `usage: package-runtime.mjs --out <dir> [--catalog <repo> <ref> <s
 
 const RUNTIME_FILES = [
   "src/agency-tools.ts",
-  "src/status-vocabulary.ts",
+  "src/vocabularies.ts",
   "src/workflow-vocabulary.ts",
   "src/tool-results.ts",
   "src/tool-result-renderer.ts",

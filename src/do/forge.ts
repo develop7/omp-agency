@@ -1,38 +1,32 @@
 // Forge operation algebra and dispatch (ported from Agency.Scripts.Do.Forge).
 // Arguments remain verbatim for the forge CLI.
 
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
+import * as Match from "effect/Match";
 import * as Result from "effect/Result";
+import { ForgeKind, parseForgeKind, wire } from "../vocabularies.js";
+import type { WorkflowContext } from "./context.js";
 import * as Args from "./args.js";
 import * as Binaries from "./binaries.js";
-import type { ForgeKind, WorkflowContext } from "./context.js";
 import * as Outcome from "./outcome.js";
 import * as Sys from "./sys.js";
 
-/** Forge host classification re-exported for forge consumers. */
-export type { ForgeKind };
-
 /** The forge-op command algebra; arguments pass through verbatim. */
-export type ForgeOp =
-  | { readonly _tag: "Detect" }
-  | { readonly _tag: "Supports"; readonly name: string }
-  | { readonly _tag: "PrView"; readonly args: string[] }
-  | { readonly _tag: "PrCreate"; readonly args: string[] }
-  | { readonly _tag: "PrEdit"; readonly args: string[] }
-  | { readonly _tag: "PrComment"; readonly args: string[] }
-  | { readonly _tag: "IssueView"; readonly args: string[] }
-  | { readonly _tag: "PrChecks"; readonly args: string[] };
+export type ForgeOp = Data.TaggedEnum<{
+  Detect: {};
+  Supports: { readonly name: string };
+  PrView: { readonly args: string[] };
+  PrCreate: { readonly args: string[] };
+  PrEdit: { readonly args: string[] };
+  PrComment: { readonly args: string[] };
+  IssueView: { readonly args: string[] };
+  PrChecks: { readonly args: string[] };
+}>;
+export const ForgeOp = Data.taggedEnum<ForgeOp>();
 
 /** Canonical forge name, with `unknown` preserved. */
 export function forgeName(kind: ForgeKind): string {
-  switch (kind) {
-    case "github":
-      return "github";
-    case "bitbucket":
-      return "bitbucket";
-    case "unknown":
-      return "unknown";
-  }
+  return wire(kind);
 }
 
 const operationNames: string[] = [
@@ -50,9 +44,9 @@ const availableOps = commandNames.join(", ");
 
 // Classify an origin URL. This is intentionally the sole URL classifier.
 export function classifyUrl(url: string): ForgeKind {
-  if (url.includes("github.com")) return "github";
-  if (url.includes("bitbucket.")) return "bitbucket";
-  return "unknown";
+  if (url.includes("github.com")) return ForgeKind.github();
+  if (url.includes("bitbucket.")) return ForgeKind.bitbucket();
+  return ForgeKind.unknown();
 }
 
 /** Parse a forge-op command into its typed operation. */
@@ -68,7 +62,7 @@ export function parseForgeOp(args: string[]): Result.Result<ForgeOp, string> {
   if (commandNames.includes(name)) {
     switch (name) {
       case "detect":
-        return Result.succeed({ _tag: "Detect" });
+        return Result.succeed(ForgeOp.Detect());
       case "supports": {
         const operation = Args.requiredNonEmpty(rest);
         if (operation === undefined) {
@@ -76,20 +70,20 @@ export function parseForgeOp(args: string[]): Result.Result<ForgeOp, string> {
             "forge-op: supports requires an operation (e.g. forge-op supports pr-create)",
           );
         }
-        return Result.succeed({ _tag: "Supports", name: operation.value });
+        return Result.succeed(ForgeOp.Supports({ name: operation.value }));
       }
       case "pr-view":
-        return Result.succeed({ _tag: "PrView", args: rest });
+        return Result.succeed(ForgeOp.PrView({ args: rest }));
       case "pr-create":
-        return Result.succeed({ _tag: "PrCreate", args: rest });
+        return Result.succeed(ForgeOp.PrCreate({ args: rest }));
       case "pr-edit":
-        return Result.succeed({ _tag: "PrEdit", args: rest });
+        return Result.succeed(ForgeOp.PrEdit({ args: rest }));
       case "pr-comment":
-        return Result.succeed({ _tag: "PrComment", args: rest });
+        return Result.succeed(ForgeOp.PrComment({ args: rest }));
       case "issue-view":
-        return Result.succeed({ _tag: "IssueView", args: rest });
+        return Result.succeed(ForgeOp.IssueView({ args: rest }));
       case "pr-checks":
-        return Result.succeed({ _tag: "PrChecks", args: rest });
+        return Result.succeed(ForgeOp.PrChecks({ args: rest }));
       default:
         return Result.fail(unknownOperation(name));
     }
@@ -105,7 +99,7 @@ function unknownOperation(name: string): string {
 
 /** Whether the detected forge supports the named PR/issue operation. */
 export function supports(forge: ForgeKind, operation: string): boolean {
-  return forge === "github" ? operationNames.includes(operation) : false;
+  return forge._tag === "github" ? operationNames.includes(operation) : false;
 }
 
 // Resolve forge from already-read overrides, state, and remote lookup.
@@ -115,20 +109,11 @@ export function detectForge(
   fromState: string | null,
   remote: Result.Result<string, string>,
 ): ForgeKind {
-  if (override !== null) return parseKind(override);
-  if (fromState !== null) return parseKind(fromState);
-  return Result.isSuccess(remote) ? classifyUrl(remote.success) : "unknown";
-}
-
-function parseKind(value: string): ForgeKind {
-  switch (value) {
-    case "github":
-      return "github";
-    case "bitbucket":
-      return "bitbucket";
-    default:
-      return "unknown";
-  }
+  if (override !== null) return parseForgeKind(override);
+  if (fromState !== null) return parseForgeKind(fromState);
+  return Result.isSuccess(remote)
+    ? classifyUrl(remote.success)
+    : ForgeKind.unknown();
 }
 
 // Execute one forge operation against a resolved context. gh output is
@@ -137,33 +122,29 @@ export function runForgeOp(
   context: WorkflowContext,
   operation: ForgeOp,
 ): Effect.Effect<Outcome.OpOutcome> {
-  switch (operation._tag) {
-    case "Detect":
-      return Effect.succeed(
+  return Match.valueTags(operation, {
+    Detect: () =>
+      Effect.succeed(
         Outcome.withValue(
           forgeName(context.forge),
           Outcome.withStdout(forgeName(context.forge) + "\n"),
         ),
-      );
-    case "Supports":
-      return Effect.succeed(
-        supports(context.forge, operation.name)
+      ),
+    Supports: (op) =>
+      Effect.succeed(
+        supports(context.forge, op.name)
           ? Outcome.success
           : Outcome.failure(1, ""),
-      );
-    case "PrView":
-      return dispatch(context, "pr-view", "pr", "view", operation.args);
-    case "PrCreate":
-      return dispatch(context, "pr-create", "pr", "create", operation.args);
-    case "PrEdit":
-      return dispatch(context, "pr-edit", "pr", "edit", operation.args);
-    case "PrComment":
-      return dispatch(context, "pr-comment", "pr", "comment", operation.args);
-    case "IssueView":
-      return dispatch(context, "issue-view", "issue", "view", operation.args);
-    case "PrChecks":
-      return dispatch(context, "pr-checks", "pr", "checks", operation.args);
-  }
+      ),
+    PrView: (op) => dispatch(context, "pr-view", "pr", "view", op.args),
+    PrCreate: (op) => dispatch(context, "pr-create", "pr", "create", op.args),
+    PrEdit: (op) => dispatch(context, "pr-edit", "pr", "edit", op.args),
+    PrComment: (op) =>
+      dispatch(context, "pr-comment", "pr", "comment", op.args),
+    IssueView: (op) =>
+      dispatch(context, "issue-view", "issue", "view", op.args),
+    PrChecks: (op) => dispatch(context, "pr-checks", "pr", "checks", op.args),
+  });
 }
 
 function dispatch(
@@ -173,7 +154,7 @@ function dispatch(
   subcommand: string,
   args: string[],
 ): Effect.Effect<Outcome.OpOutcome> {
-  if (ctx.forge !== "github") {
+  if (ctx.forge._tag !== "github") {
     return Effect.succeed(
       Outcome.failure(
         1,

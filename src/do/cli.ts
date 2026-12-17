@@ -152,7 +152,7 @@ function runWithContext<A>(
 
 function renderOutcome(outcome: Outcome.OpOutcome): Effect.Effect<number> {
   return Effect.gen(function* () {
-    if (outcome.output._tag === "Captured") {
+    if (Outcome.Output.$is("Captured")(outcome.output)) {
       const output = outcome.output.output;
       const writeStderr =
         output.stderr === "" ? Effect.void : Sys.stderrWrite(output.stderr);

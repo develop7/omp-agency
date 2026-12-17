@@ -2,19 +2,18 @@
 // Computed output is returned to the adapter; only explicitly pass-through
 // commands inherit the adapter streams.
 
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { VcsKind, parseVcsKind, wire } from "../vocabularies.js";
 import * as Args from "./args.js";
 import * as Binaries from "./binaries.js";
-import type { VcsKind, WorkflowContext } from "./context.js";
+import type { WorkflowContext } from "./context.js";
 import * as Outcome from "./outcome.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Sys from "./sys.js";
-
-/** Version-control backend classification re-exported for VCS consumers. */
-export type { VcsKind };
 
 // A VCS query keeps its process status alongside the normalized value.
 export type VcsValue = {
@@ -25,11 +24,13 @@ export type VcsValue = {
 };
 
 // Clean requires a successful inspection of a detected VCS.
-export type DirtyState =
-  | { readonly _tag: "Clean" }
-  | { readonly _tag: "DirtyDetected" }
-  | { readonly _tag: "NoVcsDetected" }
-  | { readonly _tag: "InspectionFailed"; readonly outcome: Outcome.OpOutcome };
+export type DirtyState = Data.TaggedEnum<{
+  Clean: {};
+  DirtyDetected: {};
+  NoVcsDetected: {};
+  InspectionFailed: { readonly outcome: Outcome.OpOutcome };
+}>;
+export const Dirty = Data.taggedEnum<DirtyState>();
 
 type Remote = {
   name: string;
@@ -119,37 +120,31 @@ type VcsStrategy = {
 
 // The complete vcs-op command algebra. Arguments that are paths are kept
 // verbatim so git/jj receive the same path list as the shell adapter.
-export type VcsOp =
-  | { readonly _tag: "Detect" }
-  | { readonly _tag: "Fetch" }
-  | { readonly _tag: "RemoteUrl" }
-  | { readonly _tag: "HeadRevision" }
-  | { readonly _tag: "HeadCommitSha" }
-  | { readonly _tag: "DefaultBranch" }
-  | { readonly _tag: "CurrentBranch" }
-  | { readonly _tag: "Base" }
-  | { readonly _tag: "Dirty" }
-  | { readonly _tag: "WorkingCopyStatus" }
-  | { readonly _tag: "DiffRange"; readonly paths: string[] }
-  | { readonly _tag: "DiffNames"; readonly paths: string[] }
-  | { readonly _tag: "DiffStat"; readonly paths: string[] }
-  | { readonly _tag: "NewFiles"; readonly paths: string[] }
-  | { readonly _tag: "LogRange"; readonly paths: string[] }
-  | { readonly _tag: "LogHead" }
-  | { readonly _tag: "Branch"; readonly name: string }
-  | {
-      readonly _tag: "Commit";
-      readonly message: string;
-      readonly paths: string[];
-    }
-  | { readonly _tag: "Push"; readonly ref: string | null }
-  | {
-      readonly _tag: "FixCommit";
-      readonly message: string;
-      readonly paths: string[];
-    }
-  | { readonly _tag: "RefreshDefaultBranch" }
-  | { readonly _tag: "FastForwardIfSafe" };
+export type VcsOp = Data.TaggedEnum<{
+  Detect: {};
+  Fetch: {};
+  RemoteUrl: {};
+  HeadRevision: {};
+  HeadCommitSha: {};
+  DefaultBranch: {};
+  CurrentBranch: {};
+  Base: {};
+  Dirty: {};
+  WorkingCopyStatus: {};
+  DiffRange: { readonly paths: string[] };
+  DiffNames: { readonly paths: string[] };
+  DiffStat: { readonly paths: string[] };
+  NewFiles: { readonly paths: string[] };
+  LogRange: { readonly paths: string[] };
+  LogHead: {};
+  Branch: { readonly name: string };
+  Commit: { readonly message: string; readonly paths: string[] };
+  Push: { readonly ref: string | null };
+  FixCommit: { readonly message: string; readonly paths: string[] };
+  RefreshDefaultBranch: {};
+  FastForwardIfSafe: {};
+}>;
+export const VcsOp = Data.taggedEnum<VcsOp>();
 
 const operationNames = [
   "detect",
@@ -180,14 +175,7 @@ const availableOps = operationNames.join(", ");
 
 /** Canonical VCS name, with `unknown` preserved. */
 export function vcsName(kind: VcsKind): string {
-  switch (kind) {
-    case "git":
-      return "git";
-    case "jj":
-      return "jj";
-    case "unknown":
-      return "unknown";
-  }
+  return wire(kind);
 }
 
 // Resolve a VCS from already-read inputs. The order is part of the shell
@@ -198,22 +186,11 @@ export function detectVcs(
   jjPresent: boolean,
   gitPresent: boolean,
 ): VcsKind {
-  if (override !== null) return parseKind(override);
-  if (fromState !== null) return parseKind(fromState);
-  if (jjPresent) return "jj";
-  if (gitPresent) return "git";
-  return "unknown";
-}
-
-function parseKind(value: string): VcsKind {
-  switch (value) {
-    case "git":
-      return "git";
-    case "jj":
-      return "jj";
-    default:
-      return "unknown";
-  }
+  if (override !== null) return parseVcsKind(override);
+  if (fromState !== null) return parseVcsKind(fromState);
+  if (jjPresent) return VcsKind.jj();
+  if (gitPresent) return VcsKind.git();
+  return VcsKind.unknown();
 }
 
 /** Parse a vcs-op command into its typed operation. */
@@ -225,75 +202,68 @@ export function parseVcsOp(args: string[]): Result.Result<VcsOp, string> {
     return Result.fail(unknownOperation(name));
   switch (name) {
     case "detect":
-      return Result.succeed({ _tag: "Detect" });
+      return Result.succeed(VcsOp.Detect());
     case "fetch":
-      return Result.succeed({ _tag: "Fetch" });
+      return Result.succeed(VcsOp.Fetch());
     case "remote-url":
-      return Result.succeed({ _tag: "RemoteUrl" });
+      return Result.succeed(VcsOp.RemoteUrl());
     case "head-revision":
-      return Result.succeed({ _tag: "HeadRevision" });
+      return Result.succeed(VcsOp.HeadRevision());
     case "head-commit-sha":
-      return Result.succeed({ _tag: "HeadCommitSha" });
+      return Result.succeed(VcsOp.HeadCommitSha());
     case "default-branch":
-      return Result.succeed({ _tag: "DefaultBranch" });
+      return Result.succeed(VcsOp.DefaultBranch());
     case "current-branch":
-      return Result.succeed({ _tag: "CurrentBranch" });
+      return Result.succeed(VcsOp.CurrentBranch());
     case "base":
-      return Result.succeed({ _tag: "Base" });
+      return Result.succeed(VcsOp.Base());
     case "dirty":
-      return Result.succeed({ _tag: "Dirty" });
+      return Result.succeed(VcsOp.Dirty());
     case "working-copy-status":
-      return Result.succeed({ _tag: "WorkingCopyStatus" });
+      return Result.succeed(VcsOp.WorkingCopyStatus());
     case "diff-range":
-      return Result.succeed({ _tag: "DiffRange", paths: rest });
+      return Result.succeed(VcsOp.DiffRange({ paths: rest }));
     case "diff-names":
-      return Result.succeed({ _tag: "DiffNames", paths: rest });
+      return Result.succeed(VcsOp.DiffNames({ paths: rest }));
     case "diff-stat":
-      return Result.succeed({ _tag: "DiffStat", paths: rest });
+      return Result.succeed(VcsOp.DiffStat({ paths: rest }));
     case "new-files":
-      return Result.succeed({ _tag: "NewFiles", paths: rest });
+      return Result.succeed(VcsOp.NewFiles({ paths: rest }));
     case "log-range":
-      return Result.succeed({ _tag: "LogRange", paths: rest });
+      return Result.succeed(VcsOp.LogRange({ paths: rest }));
     case "log-head":
-      return Result.succeed({ _tag: "LogHead" });
+      return Result.succeed(VcsOp.LogHead());
     case "branch": {
       const branchName = Args.requiredNonEmpty(rest);
       if (branchName === undefined) {
         return Result.fail("vcs-op branch: branch name required");
       }
-      return Result.succeed({ _tag: "Branch", name: branchName.value });
+      return Result.succeed(VcsOp.Branch({ name: branchName.value }));
     }
     case "commit": {
       const message = Args.requiredNonEmpty(rest);
       if (message === undefined) {
         return Result.fail("vcs-op commit: commit message required");
       }
-      return Result.succeed({
-        _tag: "Commit",
-        message: message.value,
-        paths: message.rest,
-      });
+      return Result.succeed(
+        VcsOp.Commit({ message: message.value, paths: message.rest }),
+      );
     }
     case "push":
-      return Result.succeed({
-        _tag: "Push",
-        ref: nonEmptyHead(rest),
-      });
+      return Result.succeed(VcsOp.Push({ ref: nonEmptyHead(rest) }));
     case "fix-commit": {
       const message = Args.requiredNonEmpty(rest);
       if (message === undefined) {
         return Result.fail("vcs-op fix-commit: commit message required");
       }
-      return Result.succeed({
-        _tag: "FixCommit",
-        message: message.value,
-        paths: message.rest,
-      });
+      return Result.succeed(
+        VcsOp.FixCommit({ message: message.value, paths: message.rest }),
+      );
     }
     case "refresh-default-branch":
-      return Result.succeed({ _tag: "RefreshDefaultBranch" });
+      return Result.succeed(VcsOp.RefreshDefaultBranch());
     case "fast-forward-if-safe":
-      return Result.succeed({ _tag: "FastForwardIfSafe" });
+      return Result.succeed(VcsOp.FastForwardIfSafe());
     default:
       return Result.fail(unknownOperation(name));
   }
@@ -313,57 +283,37 @@ export function runVcsOp(
   context: WorkflowContext,
   operation: VcsOp,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  switch (operation._tag) {
-    case "Detect":
-      return Effect.succeed(
+  return Match.valueTags(operation, {
+    Detect: () =>
+      Effect.succeed(
         Outcome.withValue(
           vcsName(context.vcs),
           Outcome.withStdout(vcsName(context.vcs) + "\n"),
         ),
-      );
-    case "Fetch":
-      return fetchValue(context);
-    case "RemoteUrl":
-      return Effect.map(remoteUrlResult(context), renderValue);
-    case "HeadRevision":
-      return Effect.map(headRevisionValue(context), renderValue);
-    case "HeadCommitSha":
-      return headCommitShaValue(context);
-    case "DefaultBranch":
-      return Effect.map(defaultBranchValue(context), renderValue);
-    case "CurrentBranch":
-      return Effect.map(currentBranchValue(context), renderValue);
-    case "Base":
-      return resolveBase(context);
-    case "Dirty":
-      return dirty(context);
-    case "WorkingCopyStatus":
-      return Effect.map(workingCopyResult(context), Outcome.fromExec);
-    case "DiffRange":
-      return diffRange(context, operation.paths);
-    case "DiffNames":
-      return diffNames(context, operation.paths);
-    case "DiffStat":
-      return diffStat(context, operation.paths);
-    case "NewFiles":
-      return newFiles(context, operation.paths);
-    case "LogRange":
-      return logRange(context, operation.paths);
-    case "LogHead":
-      return logHead(context);
-    case "Branch":
-      return branch(context, operation.name);
-    case "Commit":
-      return commit(context, operation.message, operation.paths);
-    case "Push":
-      return push(context, operation.ref);
-    case "FixCommit":
-      return fixCommit(context, operation.message, operation.paths);
-    case "RefreshDefaultBranch":
-      return refreshDefaultBranchValue(context);
-    case "FastForwardIfSafe":
-      return fastForwardIfSafe(context);
-  }
+      ),
+    Fetch: () => fetchValue(context),
+    RemoteUrl: () => Effect.map(remoteUrlResult(context), renderValue),
+    HeadRevision: () => Effect.map(headRevisionValue(context), renderValue),
+    HeadCommitSha: () => headCommitShaValue(context),
+    DefaultBranch: () => Effect.map(defaultBranchValue(context), renderValue),
+    CurrentBranch: () => Effect.map(currentBranchValue(context), renderValue),
+    Base: () => resolveBase(context),
+    Dirty: () => dirty(context),
+    WorkingCopyStatus: () =>
+      Effect.map(workingCopyResult(context), Outcome.fromExec),
+    DiffRange: (op) => diffRange(context, op.paths),
+    DiffNames: (op) => diffNames(context, op.paths),
+    DiffStat: (op) => diffStat(context, op.paths),
+    NewFiles: (op) => newFiles(context, op.paths),
+    LogRange: (op) => logRange(context, op.paths),
+    LogHead: () => logHead(context),
+    Branch: (op) => branch(context, op.name),
+    Commit: (op) => commit(context, op.message, op.paths),
+    Push: (op) => push(context, op.ref),
+    FixCommit: (op) => fixCommit(context, op.message, op.paths),
+    RefreshDefaultBranch: () => refreshDefaultBranchValue(context),
+    FastForwardIfSafe: () => fastForwardIfSafe(context),
+  });
 }
 
 // Fetch only the selected workflow remote. Origin is preferred; a lone
@@ -527,7 +477,7 @@ function resolveBase(
         "        No base or selector can be inferred here.",
       ]);
     }
-    if (state.value.status !== "running") {
+    if (state.value.status._tag !== "running") {
       return failureLines([
         "vcs-op: base is not set and this workflow run is not running.",
         "        Choose or resume a run before syncing; no base or run is inferred or written by vcs-op.",
@@ -744,7 +694,7 @@ function jjBranchValue(context: WorkflowContext): Effect.Effect<VcsValue> {
 // Degraded VcsValue from a failed jj bookmark inspection: keeps the
 // process status and the underlying stderr so the caller can diagnose it.
 function outcomeValue(outcome: Outcome.OpOutcome): VcsValue {
-  if (outcome.output._tag === "Captured") {
+  if (Outcome.Output.$is("Captured")(outcome.output)) {
     return {
       code: outcome.exit,
       value: "",
@@ -841,14 +791,14 @@ export function inspectDirty(
   context: WorkflowContext,
 ): Effect.Effect<DirtyState> {
   const strategy = strategyFor(context.vcs);
-  if (strategy === null) return Effect.succeed({ _tag: "NoVcsDetected" });
+  if (strategy === null) return Effect.succeed(Dirty.NoVcsDetected());
   return Effect.gen(function* () {
     const result = yield* strategy.workingCopy(context);
     if (result.code !== 0) {
-      return { _tag: "InspectionFailed", outcome: Outcome.fromExec(result) };
+      return Dirty.InspectionFailed({ outcome: Outcome.fromExec(result) });
     }
-    if (result.stdout.trim() !== "") return { _tag: "DirtyDetected" };
-    return { _tag: "Clean" };
+    if (result.stdout.trim() !== "") return Dirty.DirtyDetected();
+    return Dirty.Clean();
   });
 }
 
@@ -911,16 +861,14 @@ function withWorkingCopyFallback(
 function dirty(context: WorkflowContext): Effect.Effect<Outcome.OpOutcome> {
   return Effect.gen(function* () {
     const state = yield* inspectDirty(context);
-    switch (state._tag) {
-      case "Clean":
-        return Outcome.withValue("clean", Outcome.withStdout("clean\n"));
-      case "DirtyDetected":
-        return Outcome.withValue("dirty", Outcome.withStdout("dirty\n"));
-      case "NoVcsDetected":
-        return Outcome.withValue("no-vcs", Outcome.withStdout("no-vcs\n"));
-      case "InspectionFailed":
-        return state.outcome;
-    }
+    return Match.valueTags(state, {
+      Clean: () => Outcome.withValue("clean", Outcome.withStdout("clean\n")),
+      DirtyDetected: () =>
+        Outcome.withValue("dirty", Outcome.withStdout("dirty\n")),
+      NoVcsDetected: () =>
+        Outcome.withValue("no-vcs", Outcome.withStdout("no-vcs\n")),
+      InspectionFailed: (failed) => failed.outcome,
+    });
   });
 }
 
@@ -1822,14 +1770,13 @@ export function renderValue(result: VcsValue): Outcome.OpOutcome {
       : result.stdout;
   return {
     exit: result.code,
-    output: {
-      _tag: "Captured",
+    output: Outcome.Output.Captured({
       output: {
         stdout,
         stderr: result.stderr,
         stderrFirst: false,
       },
-    },
+    }),
     value: result.code === 0 ? result.value : null,
   };
 }
@@ -1858,14 +1805,11 @@ function jjHeadCommitSha(
 }
 
 function strategyFor(kind: VcsKind): VcsStrategy | null {
-  switch (kind) {
-    case "git":
-      return gitStrategy;
-    case "jj":
-      return jjStrategy;
-    case "unknown":
-      return null;
-  }
+  return Match.valueTags(kind, {
+    git: () => gitStrategy,
+    jj: () => jjStrategy,
+    unknown: () => null,
+  });
 }
 
 const gitStrategy: VcsStrategy = {
