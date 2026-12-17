@@ -705,7 +705,7 @@ describe("do-driver job command parsing", () => {
         expect(parsed.success.id).toBe("p1");
         expect(parsed.success.name).toBe("Pass 1");
         expect(parsed.success.step).toBe("police");
-        expect(parsed.success.budgetMinutes).toBeNull();
+        expect(Option.isNone(parsed.success.budgetMinutes)).toBe(true);
       }
     }
   });
@@ -722,7 +722,10 @@ describe("do-driver job command parsing", () => {
     if (Result.isSuccess(parsed)) {
       expect(parsed.success._tag).toBe("DriverJobStart");
       if (parsed.success._tag === "DriverJobStart") {
-        expect(parsed.success.budgetMinutes).toBe(10);
+        expect(Option.isSome(parsed.success.budgetMinutes)).toBe(true);
+        if (Option.isSome(parsed.success.budgetMinutes)) {
+          expect(parsed.success.budgetMinutes.value).toBe(10);
+        }
       }
     }
   });
@@ -777,7 +780,7 @@ describe("do-driver job command parsing", () => {
       if (parsed.success._tag === "DriverJobEnd") {
         expect(parsed.success.id).toBe("p1");
         expect(parsed.success.outcome).toBe("completed");
-        expect(parsed.success.verification).toBeNull();
+        expect(Option.isNone(parsed.success.verification)).toBe(true);
       }
     }
   });
@@ -794,7 +797,10 @@ describe("do-driver job command parsing", () => {
       expect(parsed.success._tag).toBe("DriverJobEnd");
       if (parsed.success._tag === "DriverJobEnd") {
         expect(parsed.success.outcome).toBe("escalated");
-        expect(parsed.success.verification).toBe("specs verified");
+        expect(Option.isSome(parsed.success.verification)).toBe(true);
+        if (Option.isSome(parsed.success.verification)) {
+          expect(parsed.success.verification.value).toBe("specs verified");
+        }
       }
     }
   });

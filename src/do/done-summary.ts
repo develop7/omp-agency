@@ -112,9 +112,6 @@ export function compute(
     const totalStart = isoToEpoch(firstStarted);
     const totalEnd = isoToEpoch(lastCompleted);
     const timed = state.steps.map(timedStep);
-    const pendingResult = Option.map(state.pendingStep, (pending) =>
-      timedPending(now, pending),
-    );
     if (Result.isFailure(totalStart)) {
       return Result.fail(totalStart.failure);
     }
@@ -126,11 +123,12 @@ export function compute(
     }
     let pending: Option.Option<{ name: string; seconds: number }> =
       Option.none();
-    if (Option.isSome(pendingResult)) {
-      if (Result.isFailure(pendingResult.value)) {
-        return Result.fail(pendingResult.value.failure);
+    if (Option.isSome(state.pendingStep)) {
+      const timedPendingResult = timedPending(now, state.pendingStep.value);
+      if (Result.isFailure(timedPendingResult)) {
+        return Result.fail(timedPendingResult.failure);
       }
-      pending = Option.some(pendingResult.value.success);
+      pending = Option.some(timedPendingResult.success);
     }
     const totalDuration = Math.max(0, totalEnd.success - totalStart.success);
     const nonSkipped = rows.filter((item) => item.step.status !== "skipped");
