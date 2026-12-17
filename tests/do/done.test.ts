@@ -5,10 +5,11 @@ import * as Result from "effect/Result";
 import * as DoneSummary from "../../src/do/done-summary.js";
 import * as Results from "../../src/do/results.js";
 import * as State from "../../src/do/state.js";
+import { StepName, StepStatus } from "../../src/vocabularies.js";
 
 function step(
-  name: string,
-  status: State.StepStatus,
+  name: StepName,
+  status: StepStatus,
   verification: string,
   startedAt: string,
   completedAt: string,
@@ -47,22 +48,22 @@ describe("done", () => {
     ...State.initState("2024-01-01T00:00:00Z"),
     steps: [
       step(
-        "compile",
-        "passed",
+        StepName.sync(),
+        StepStatus.passed(),
         "ok",
         "2024-01-01T00:00:00Z",
         "2024-01-01T00:00:08Z",
       ),
       step(
-        "slow-check",
-        "passed",
+        StepName.check(),
+        StepStatus.passed(),
         "all | good",
         "2024-01-01T00:00:08Z",
         "2024-01-01T00:00:20Z",
       ),
       step(
-        "optional",
-        "skipped",
+        StepName.docs(),
+        StepStatus.skipped(),
         "not run",
         "2024-01-01T00:00:20Z",
         "2024-01-01T00:00:20Z",
@@ -74,7 +75,7 @@ describe("done", () => {
   test("render markdown and facts", async () => {
     const rendered = await renderWithTotal(state, 20);
     expect(rendered).toContain("| Step | Status | Duration | Verification |");
-    expect(rendered).toContain("| slow-check | ✓ | **12s** | all \\| good |");
+    expect(rendered).toContain("| check | ✓ | **12s** | all \\| good |");
     expect(rendered).toContain("totalSeconds=20");
   });
 
@@ -108,7 +109,7 @@ describe("done", () => {
       {
         ...state,
         pendingStep: Option.some({
-          name: "ci",
+          name: StepName.ci(),
           startedAt: "2024-01-01T00:00:20Z",
         }),
       },

@@ -4,6 +4,7 @@
 // request's captureOutput flag.
 
 import { Effect } from "effect";
+import * as Match from "effect/Match";
 import * as Result from "effect/Result";
 import * as Context from "./context.js";
 import * as Forge from "./forge.js";
@@ -39,15 +40,20 @@ function messageParseError(message: string): Ops.ParseError {
 }
 
 function outcomeResult(outcome: Outcome.OpOutcome): ToolResult {
-  if (outcome.output._tag === "Captured") {
-    return {
+  return Match.valueTags(outcome.output, {
+    Captured: (captured) => ({
       exit: outcome.exit,
-      stdout: outcome.output.output.stdout,
-      stderr: outcome.output.output.stderr,
+      stdout: captured.output.stdout,
+      stderr: captured.output.stderr,
       value: outcome.value,
-    };
-  }
-  return { exit: outcome.exit, stdout: "", stderr: "", value: outcome.value };
+    }),
+    Passthrough: () => ({
+      exit: outcome.exit,
+      stdout: "",
+      stderr: "",
+      value: outcome.value,
+    }),
+  });
 }
 
 function failureResult(exit: number, message: string): ToolResult {
@@ -66,7 +72,7 @@ function parseVcsRead(args: string[]): Result.Result<Vcs.VcsOp, string> {
   const operation = parsed.success;
   // Fetch mutates remote-tracking refs, so vcs_read rejects it with a
   // dedicated redirect to sync rather than the generic write-only message.
-  if (operation._tag === "Fetch") {
+  if (Vcs.VcsOp.$is("Fetch")(operation)) {
     return Result.fail(
       "vcs_read: fetch updates remote-tracking refs; use agency_driver sync instead",
     );
@@ -90,38 +96,57 @@ function parseVcsWrite(args: string[]): Result.Result<Vcs.VcsOp, string> {
 }
 
 function isReadOperation(operation: Vcs.VcsOp): boolean {
-  switch (operation._tag) {
-    case "Detect":
-    case "RemoteUrl":
-    case "HeadRevision":
-    case "HeadCommitSha":
-    case "DefaultBranch":
-    case "CurrentBranch":
-    case "Base":
-    case "Dirty":
-    case "WorkingCopyStatus":
-    case "DiffRange":
-    case "DiffNames":
-    case "DiffStat":
-    case "NewFiles":
-    case "LogRange":
-    case "LogHead":
-      return true;
-    default:
-      return false;
-  }
+  return Match.valueTags(operation, {
+    Detect: () => true,
+    Fetch: () => false,
+    RemoteUrl: () => true,
+    HeadRevision: () => true,
+    HeadCommitSha: () => true,
+    DefaultBranch: () => true,
+    CurrentBranch: () => true,
+    Base: () => true,
+    Dirty: () => true,
+    WorkingCopyStatus: () => true,
+    DiffRange: () => true,
+    DiffNames: () => true,
+    DiffStat: () => true,
+    NewFiles: () => true,
+    LogRange: () => true,
+    LogHead: () => true,
+    Branch: () => false,
+    Commit: () => false,
+    Push: () => false,
+    FixCommit: () => false,
+    RefreshDefaultBranch: () => false,
+    FastForwardIfSafe: () => false,
+  });
 }
 
 function isWriteOperation(operation: Vcs.VcsOp): boolean {
-  switch (operation._tag) {
-    case "Branch":
-    case "Commit":
-    case "Push":
-    case "FixCommit":
-      return true;
-    default:
-      return false;
-  }
+  return Match.valueTags(operation, {
+    Detect: () => false,
+    Fetch: () => false,
+    RemoteUrl: () => false,
+    HeadRevision: () => false,
+    HeadCommitSha: () => false,
+    DefaultBranch: () => false,
+    CurrentBranch: () => false,
+    Base: () => false,
+    Dirty: () => false,
+    WorkingCopyStatus: () => false,
+    DiffRange: () => false,
+    DiffNames: () => false,
+    DiffStat: () => false,
+    NewFiles: () => false,
+    LogRange: () => false,
+    LogHead: () => false,
+    Branch: () => true,
+    Commit: () => true,
+    Push: () => true,
+    FixCommit: () => true,
+    RefreshDefaultBranch: () => false,
+    FastForwardIfSafe: () => false,
+  });
 }
 
 function runParsed<A>(
@@ -222,7 +247,7 @@ export async function runTool(request: ApiRequest): Promise<ToolResult> {
         return runParsed(
           parseMessageError(Forge.parseForgeOp(request.args)),
           (context, operation: Forge.ForgeOp) =>
-            operation._tag === "Supports"
+            Forge.ForgeOp.$is("Supports")(operation)
               ? Effect.succeed(
                   Outcome.withValue(
                     Forge.supports(context.forge, operation.name),

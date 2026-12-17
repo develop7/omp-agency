@@ -2,9 +2,24 @@
 // Agency.Scripts.Do.Ops). Parse failures carry the legacy script's exit
 // status and stderr text.
 
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
+import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import {
+  EntryPoint,
+  ForgeKind,
+  JobOutcome,
+  StepName,
+  StepStatus,
+  jobOutcomeNames,
+  parseEntryPoint,
+  parseJobOutcome,
+  parseStepName,
+  parseStepStatus,
+  wire,
+} from "../vocabularies.js";
+import { stepStatuses, workflowEntryPoints } from "../vocabularies.js";
 import * as Args from "./args.js";
 import * as Context from "./context.js";
 import type { WorkflowContext } from "./context.js";
@@ -19,8 +34,7 @@ import type { StateStore } from "./state-store.js";
 import * as SyncWorkflow from "./sync.js";
 import * as Sys from "./sys.js";
 import * as Vcs from "./vcs.js";
-import { jobOutcomeNames, stepStatuses } from "../status-vocabulary.js";
-import { workflowEntryPoints, workflowSteps } from "../workflow-vocabulary.js";
+import { workflowSteps } from "../workflow-vocabulary.js";
 
 // Parse failures carry the legacy script's exit status and stderr text.
 export type ParseError = {
@@ -29,29 +43,25 @@ export type ParseError = {
 };
 
 // do-results command algebra.
-export type ResultsOp =
-  | { readonly _tag: "ResultsInit" }
-  | { readonly _tag: "ResultsStepStart"; readonly name: string }
-  | {
-      readonly _tag: "ResultsStepEnd";
-      readonly status: string;
-      readonly verification: string;
-      readonly reason: Option.Option<string>;
-    }
-  | {
-      readonly _tag: "ResultsStep";
-      readonly name: string;
-      readonly status: string;
-      readonly verification: string;
-      readonly startedAt: string;
-      readonly completedAt: string;
-      readonly reason: Option.Option<string>;
-    }
-  | {
-      readonly _tag: "ResultsSet";
-      readonly field: string;
-      readonly value: string;
-    };
+export type ResultsOp = Data.TaggedEnum<{
+  ResultsInit: {};
+  ResultsStepStart: { readonly name: StepName };
+  ResultsStepEnd: {
+    readonly status: StepStatus;
+    readonly verification: string;
+    readonly reason: Option.Option<string>;
+  };
+  ResultsStep: {
+    readonly name: StepName;
+    readonly status: StepStatus;
+    readonly verification: string;
+    readonly startedAt: string;
+    readonly completedAt: string;
+    readonly reason: Option.Option<string>;
+  };
+  ResultsSet: { readonly field: string; readonly value: string };
+}>;
+export const ResultsOp = Data.taggedEnum<ResultsOp>();
 
 /** Options for driver init: mode switches, seed, and task label. */
 export type DriverInitOptions = {
@@ -59,7 +69,7 @@ export type DriverInitOptions = {
   noVcs: boolean;
   minimal: boolean;
   restart: boolean;
-  from: string;
+  from: Option.Option<EntryPoint>;
   task: string;
 };
 
@@ -67,60 +77,60 @@ export type DriverInitOptions = {
 export type DriverJobStartOptions = {
   id: string;
   name: string;
-  step: string;
+  step: StepName;
   budgetMinutes: Option.Option<number>;
 };
 
 /** Options for ending a worker job: id, outcome, and verification/reason. */
 export type DriverJobEndOptions = {
   id: string;
-  outcome: State.JobOutcome;
+  outcome: JobOutcome;
   verification: Option.Option<string>;
 };
 
 // do-driver command algebra.
-export type DriverOp =
-  | ({ readonly _tag: "DriverInit" } & DriverInitOptions)
-  | { readonly _tag: "DriverStart"; readonly step: string }
-  | {
-      readonly _tag: "DriverEnd";
-      readonly status: string;
-      readonly verification: string;
-      readonly reason: Option.Option<string>;
-    }
-  | {
-      readonly _tag: "DriverSkip";
-      readonly step: string;
-      readonly reason: string;
-    }
-  | {
-      readonly _tag: "DriverSet";
-      readonly field: string;
-      readonly value: string;
-    }
-  | { readonly _tag: "DriverSummary" }
-  | { readonly _tag: "DriverState" }
-  | { readonly _tag: "DriverMigrate" }
-  | ({ readonly _tag: "DriverJobStart" } & DriverJobStartOptions)
-  | ({ readonly _tag: "DriverJobEnd" } & DriverJobEndOptions);
+export type DriverOp = Data.TaggedEnum<{
+  DriverInit: DriverInitOptions;
+  DriverStart: { readonly step: StepName };
+  DriverEnd: {
+    readonly status: StepStatus;
+    readonly verification: string;
+    readonly reason: Option.Option<string>;
+  };
+  DriverSkip: { readonly step: StepName; readonly reason: string };
+  DriverSet: { readonly field: string; readonly value: string };
+  DriverSummary: {};
+  DriverState: {};
+  DriverMigrate: {};
+  DriverJobStart: DriverJobStartOptions;
+  DriverJobEnd: DriverJobEndOptions;
+}>;
+export const DriverOp = Data.taggedEnum<DriverOp>();
 
 // Parsed sync options. The parser enforces that noVcs, base, and stack
 // combinations are valid; callers constructing this type directly bypass
 // that boundary by design.
-export type SyncOp = {
-  readonly _tag: "Sync";
-  readonly noVcs: boolean;
-  readonly base: Option.Option<string>;
-  readonly stack: boolean;
-};
+export type SyncOp = Data.TaggedEnum<{
+  Sync: {
+    readonly noVcs: boolean;
+    readonly base: Option.Option<string>;
+    readonly stack: boolean;
+  };
+}>;
+export const SyncOp = Data.taggedEnum<SyncOp>();
 
 // steps/done accepts no arguments.
-export type DoneOp = { readonly _tag: "Done" };
+export type DoneOp = Data.TaggedEnum<{
+  Done: {};
+}>;
+export const DoneOp = Data.taggedEnum<DoneOp>();
 
 // Nickel workflow command algebra.
-export type NickelOp =
-  | { readonly _tag: "NickelCli" }
-  | { readonly _tag: "NickelCliSeed"; readonly from: string };
+export type NickelOp = Data.TaggedEnum<{
+  NickelCli: {};
+  NickelCliSeed: { readonly from: EntryPoint };
+}>;
+export const NickelOp = Data.taggedEnum<NickelOp>();
 
 const resultsCommandNames = "init|step-start|step-end|step|set";
 
@@ -201,14 +211,16 @@ export function parseResultsOp(
   const { value: command, rest } = parsed;
   switch (command) {
     case "init":
-      return Result.succeed({ _tag: "ResultsInit" });
+      return Result.succeed(ResultsOp.ResultsInit());
     case "step-start": {
       const required = Args.requiredNonEmpty(rest);
       if (required === undefined)
         return Result.fail(parseError(1, "name required"));
       const valid = validWorkflowStep(required.value);
       if (Result.isFailure(valid)) return Result.fail(valid.failure);
-      return Result.succeed({ _tag: "ResultsStepStart", name: required.value });
+      return Result.succeed(
+        ResultsOp.ResultsStepStart({ name: valid.success }),
+      );
     }
     case "step-end": {
       const required = Args.requiredNonEmpty(rest);
@@ -218,12 +230,13 @@ export function parseResultsOp(
         );
       const valid = validStepStatus(required.value);
       if (Result.isFailure(valid)) return Result.fail(valid.failure);
-      return Result.succeed({
-        _tag: "ResultsStepEnd",
-        status: required.value,
-        verification: headOrEmpty(required.rest),
-        reason: optionalHead(required.rest.slice(1)),
-      });
+      return Result.succeed(
+        ResultsOp.ResultsStepEnd({
+          status: valid.success,
+          verification: headOrEmpty(required.rest),
+          reason: optionalHead(required.rest.slice(1)),
+        }),
+      );
     }
     case "step": {
       const five = takeFive(rest);
@@ -235,15 +248,16 @@ export function parseResultsOp(
       const validStatus = validStepStatus(status);
       if (Result.isFailure(validStatus))
         return Result.fail(validStatus.failure);
-      return Result.succeed({
-        _tag: "ResultsStep",
-        name,
-        status,
-        verification,
-        startedAt,
-        completedAt,
-        reason: optionalHead(tail),
-      });
+      return Result.succeed(
+        ResultsOp.ResultsStep({
+          name: validName.success,
+          status: validStatus.success,
+          verification,
+          startedAt,
+          completedAt,
+          reason: optionalHead(tail),
+        }),
+      );
     }
     case "set": {
       const field = Args.requiredNonEmpty(rest);
@@ -281,7 +295,7 @@ export function parseDriverOp(
         return Result.fail(parseError(1, "step required"));
       const valid = validWorkflowStep(required.value);
       if (Result.isFailure(valid)) return Result.fail(valid.failure);
-      return Result.succeed({ _tag: "DriverStart", step: required.value });
+      return Result.succeed(DriverOp.DriverStart({ step: valid.success }));
     }
     case "end": {
       const required = Args.requiredNonEmpty(rest);
@@ -291,12 +305,13 @@ export function parseDriverOp(
         );
       const valid = validStepStatus(required.value);
       if (Result.isFailure(valid)) return Result.fail(valid.failure);
-      return Result.succeed({
-        _tag: "DriverEnd",
-        status: required.value,
-        verification: headOrEmpty(required.rest),
-        reason: optionalHead(required.rest.slice(1)),
-      });
+      return Result.succeed(
+        DriverOp.DriverEnd({
+          status: valid.success,
+          verification: headOrEmpty(required.rest),
+          reason: optionalHead(required.rest.slice(1)),
+        }),
+      );
     }
     case "skip": {
       const required = Args.requiredNonEmpty(rest);
@@ -307,11 +322,9 @@ export function parseDriverOp(
       const reason = Args.requiredNonEmpty(required.rest);
       if (reason === undefined)
         return Result.fail(parseError(1, "reason required"));
-      return Result.succeed({
-        _tag: "DriverSkip",
-        step: required.value,
-        reason: reason.value,
-      });
+      return Result.succeed(
+        DriverOp.DriverSkip({ step: valid.success, reason: reason.value }),
+      );
     }
     case "set": {
       const field = Args.requiredNonEmpty(rest);
@@ -320,18 +333,16 @@ export function parseDriverOp(
       const value = Args.requiredNonEmpty(field.rest);
       if (value === undefined)
         return Result.fail(parseError(1, "value required"));
-      return Result.succeed({
-        _tag: "DriverSet",
-        field: field.value,
-        value: value.value,
-      });
+      return Result.succeed(
+        DriverOp.DriverSet({ field: field.value, value: value.value }),
+      );
     }
     case "summary":
-      return Result.succeed({ _tag: "DriverSummary" });
+      return Result.succeed(DriverOp.DriverSummary());
     case "state":
-      return Result.succeed({ _tag: "DriverState" });
+      return Result.succeed(DriverOp.DriverState());
     case "migrate":
-      return Result.succeed({ _tag: "DriverMigrate" });
+      return Result.succeed(DriverOp.DriverMigrate());
     case "job-start":
       return parseJobStart(rest);
     case "job-end":
@@ -349,23 +360,28 @@ function parseDriverInit(args: string[]): Result.Result<DriverOp, ParseError> {
     noVcs: false,
     minimal: false,
     restart: false,
-    from: "",
+    from: Option.none(),
     task: "",
   };
   let remaining = args;
   for (;;) {
     if (remaining.length === 0) {
-      if (state.review && state.from !== "" && state.from !== "default") {
+      if (
+        state.review &&
+        Option.isSome(state.from) &&
+        state.from.value._tag !== "default"
+      ) {
+        const fromText = wire(state.from.value);
         return Result.fail(
           parseError(
             2,
-            `do-driver: --review is incompatible with --from=${state.from}\n` +
-              `         --from=${state.from} starts past research, where the plan-approval pause lives.\n` +
+            `do-driver: --review is incompatible with --from=${fromText}\n` +
+              `         --from=${fromText} starts past research, where the plan-approval pause lives.\n` +
               "         drop --review if the plan is already approved, or drop --from for a full workflow.",
           ),
         );
       }
-      return Result.succeed({ _tag: "DriverInit", ...state });
+      return Result.succeed(DriverOp.DriverInit(state));
     }
     const arg = remaining[0]!;
     const after = remaining.slice(1);
@@ -400,7 +416,7 @@ function parseDriverInit(args: string[]): Result.Result<DriverOp, ParseError> {
       }
       const valid = validEntryPoint(from);
       if (Result.isFailure(valid)) return Result.fail(valid.failure);
-      state = { ...state, from };
+      state = { ...state, from: Option.some(valid.success) };
     } else if (Args.startsWith("--", arg)) {
       return Result.fail(parseError(2, `do-driver: unknown flag: ${arg}`));
     } else if (state.task !== "") {
@@ -455,13 +471,14 @@ function parseJobStart(values: string[]): Result.Result<DriverOp, ParseError> {
     jobStep.success.rest.slice(1),
   );
   if (Result.isFailure(trailing)) return Result.fail(trailing.failure);
-  return Result.succeed({
-    _tag: "DriverJobStart",
-    id: jobId.success.value,
-    name: jobName.success.value,
-    step: jobStep.success.value,
-    budgetMinutes: budget.success,
-  });
+  return Result.succeed(
+    DriverOp.DriverJobStart({
+      id: jobId.success.value,
+      name: jobName.success.value,
+      step: validStep.success,
+      budgetMinutes: budget.success,
+    }),
+  );
 }
 
 function parseBudget(
@@ -507,12 +524,13 @@ function parseJobEnd(values: string[]): Result.Result<DriverOp, ParseError> {
     outcomeValue.success.rest.slice(1),
   );
   if (Result.isFailure(trailing)) return Result.fail(trailing.failure);
-  return Result.succeed({
-    _tag: "DriverJobEnd",
-    id: jobId.success.value,
-    outcome: outcome.success,
-    verification: optionalHead(outcomeValue.success.rest),
-  });
+  return Result.succeed(
+    DriverOp.DriverJobEnd({
+      id: jobId.success.value,
+      outcome: outcome.success,
+      verification: optionalHead(outcomeValue.success.rest),
+    }),
+  );
 }
 
 type ParsedSync = {
@@ -595,12 +613,13 @@ export function parseSyncOp(args: string[]): Result.Result<SyncOp, ParseError> {
       ),
     );
   }
-  return Result.succeed({
-    _tag: "Sync",
-    noVcs: state.noVcs,
-    base: state.base,
-    stack: state.stack,
-  });
+  return Result.succeed(
+    SyncOp.Sync({
+      noVcs: state.noVcs,
+      base: state.base,
+      stack: state.stack,
+    }),
+  );
 }
 
 function parseBoolean(value: string): boolean | null {
@@ -617,7 +636,7 @@ function parseBoolean(value: string): boolean | null {
 /** Parse done, which accepts no arguments. */
 export function parseDoneOp(args: string[]): Result.Result<DoneOp, ParseError> {
   return args.length === 0
-    ? Result.succeed({ _tag: "Done" })
+    ? Result.succeed(DoneOp.Done())
     : Result.fail(parseError(1, "done: this command accepts no arguments"));
 }
 
@@ -633,7 +652,7 @@ export function parseNickelOp(
   }
   const { value: command, rest } = required;
   if (command === "cli") {
-    if (rest.length === 0) return Result.succeed({ _tag: "NickelCli" });
+    if (rest.length === 0) return Result.succeed(NickelOp.NickelCli());
     return Result.fail(parseError(2, "nickel-cli: cli accepts no arguments"));
   }
   if (command === "cli_seed") {
@@ -646,7 +665,7 @@ export function parseNickelOp(
     const valid = validEntryPoint(entry.value);
     if (Result.isFailure(valid)) return Result.fail(valid.failure);
     if (entry.rest.length === 0) {
-      return Result.succeed({ _tag: "NickelCliSeed", from: entry.value });
+      return Result.succeed(NickelOp.NickelCliSeed({ from: valid.success }));
     }
     return Result.fail(
       parseError(2, "nickel-cli: cli_seed accepts one entry point"),
@@ -655,43 +674,46 @@ export function parseNickelOp(
   return Result.fail(parseError(2, `nickel-cli: unknown field: ${command}`));
 }
 
-function validEntryPoint(entry: string): Result.Result<void, ParseError> {
-  return (workflowEntryPoints as readonly string[]).includes(entry)
-    ? Result.succeed(undefined)
-    : Result.fail(
+function validEntryPoint(entry: string): Result.Result<EntryPoint, ParseError> {
+  const parsed = parseEntryPoint(entry);
+  return Option.isNone(parsed)
+    ? Result.fail(
         parseError(
           2,
           `do-driver: unknown --from entry point '${entry}' (allowed: ${workflowEntryPoints.join(", ")})`,
         ),
-      );
+      )
+    : Result.succeed(parsed.value);
 }
 
-function validWorkflowStep(step: string): Result.Result<void, ParseError> {
-  return (workflowSteps as readonly string[]).includes(step)
-    ? Result.succeed(undefined)
-    : Result.fail(
+function validWorkflowStep(step: string): Result.Result<StepName, ParseError> {
+  const parsed = parseStepName(step);
+  return Option.isNone(parsed)
+    ? Result.fail(
         parseError(
           2,
           `do-driver: unknown step '${step}' (steps: ${workflowSteps.join(", ")})`,
         ),
-      );
+      )
+    : Result.succeed(parsed.value);
 }
 
-function validStepStatus(status: string): Result.Result<void, ParseError> {
-  return (stepStatuses as readonly string[]).includes(status)
-    ? Result.succeed(undefined)
-    : Result.fail(
+function validStepStatus(
+  status: string,
+): Result.Result<StepStatus, ParseError> {
+  const parsed = parseStepStatus(status);
+  return Option.isNone(parsed)
+    ? Result.fail(
         parseError(
           1,
           `do-results: invalid status '${status}' (${stepStatuses.join("|")})`,
         ),
-      );
+      )
+    : Result.succeed(parsed.value);
 }
 
-function validJobOutcome(
-  value: string,
-): Result.Result<State.JobOutcome, ParseError> {
-  const outcome = State.parseJobOutcome(value);
+function validJobOutcome(value: string): Result.Result<JobOutcome, ParseError> {
+  const outcome = parseJobOutcome(value);
   return Option.isNone(outcome)
     ? Result.fail(
         parseError(
@@ -779,7 +801,7 @@ export function resolveWorkflowContext(
       stateDir: root,
       store,
       vcs,
-      forge: "unknown",
+      forge: ForgeKind.unknown(),
       base: baseValue,
       captureOutput,
     };
@@ -818,7 +840,7 @@ export function runResolved<A>(
 
 // Recovery is deliberately limited to the parsed restart form of init.
 export function allowsCorruptState(operation: DriverOp): boolean {
-  return operation._tag === "DriverInit" ? operation.restart : false;
+  return DriverOp.$is("DriverInit")(operation) ? operation.restart : false;
 }
 
 // Dispatch parsed result commands under one exclusive state transition.
@@ -826,43 +848,31 @@ export function runResultsOp(
   context: WorkflowContext,
   operation: ResultsOp,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  switch (operation._tag) {
-    case "ResultsInit":
-      return withStateMutation(context, Results.runInit(context));
-    case "ResultsStepStart":
-      return withStateMutation(
+  return Match.valueTags(operation, {
+    ResultsInit: () => withStateMutation(context, Results.runInit(context)),
+    ResultsStepStart: (op) =>
+      withStateMutation(context, Results.runStepStart(context, op.name)),
+    ResultsStepEnd: (op) =>
+      withStateMutation(
         context,
-        Results.runStepStart(context, operation.name),
-      );
-    case "ResultsStepEnd":
-      return withStateMutation(
-        context,
-        Results.runStepEnd(
-          context,
-          operation.status,
-          operation.verification,
-          operation.reason,
-        ),
-      );
-    case "ResultsStep":
-      return withStateMutation(
+        Results.runStepEnd(context, op.status, op.verification, op.reason),
+      ),
+    ResultsStep: (op) =>
+      withStateMutation(
         context,
         Results.runStep(
           context,
-          operation.name,
-          operation.status,
-          operation.verification,
-          operation.startedAt,
-          operation.completedAt,
-          operation.reason,
+          op.name,
+          op.status,
+          op.verification,
+          op.startedAt,
+          op.completedAt,
+          op.reason,
         ),
-      );
-    case "ResultsSet":
-      return withStateMutation(
-        context,
-        Results.runSet(context, operation.field, operation.value),
-      );
-  }
+      ),
+    ResultsSet: (op) =>
+      withStateMutation(context, Results.runSet(context, op.field, op.value)),
+  });
 }
 
 // Dispatch driver lifecycle commands; reporting does not mutate state.
@@ -870,70 +880,57 @@ export function runDriverOp(
   context: WorkflowContext,
   operation: DriverOp,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  switch (operation._tag) {
-    case "DriverInit":
-      return withStateMutation(
+  return Match.valueTags(operation, {
+    DriverInit: (op) =>
+      withStateMutation(
         context,
         Results.runDriverInit(context, {
-          review: operation.review,
-          noVcs: operation.noVcs,
-          minimal: operation.minimal,
-          restart: operation.restart,
-          from: operation.from,
-          task: operation.task,
+          review: op.review,
+          noVcs: op.noVcs,
+          minimal: op.minimal,
+          restart: op.restart,
+          from: op.from,
+          task: op.task,
         }),
-      );
-    case "DriverStart":
-      return withStateMutation(
+      ),
+    DriverStart: (op) =>
+      withStateMutation(context, Results.runStepStart(context, op.step)),
+    DriverEnd: (op) =>
+      withStateMutation(
         context,
-        Results.runStepStart(context, operation.step),
-      );
-    case "DriverEnd":
-      return withStateMutation(
+        Results.runStepEnd(context, op.status, op.verification, op.reason),
+      ),
+    DriverSkip: (op) =>
+      withStateMutation(
         context,
-        Results.runStepEnd(
-          context,
-          operation.status,
-          operation.verification,
-          operation.reason,
-        ),
-      );
-    case "DriverSkip":
-      return withStateMutation(
-        context,
-        Results.runDriverSkip(context, operation.step, operation.reason),
-      );
-    case "DriverSet":
-      return withStateMutation(
-        context,
-        Results.runSet(context, operation.field, operation.value),
-      );
-    case "DriverSummary":
-      return DoneReport.run(context);
-    case "DriverState":
-      return Results.runState(context);
-    case "DriverMigrate":
-      return withStateMutation(context, Results.runMigrate(context));
-    case "DriverJobStart":
-      return withStateMutation(
+        Results.runDriverSkip(context, op.step, op.reason),
+      ),
+    DriverSet: (op) =>
+      withStateMutation(context, Results.runSet(context, op.field, op.value)),
+    DriverSummary: () => DoneReport.run(context),
+    DriverState: () => Results.runState(context),
+    DriverMigrate: () =>
+      withStateMutation(context, Results.runMigrate(context)),
+    DriverJobStart: (op) =>
+      withStateMutation(
         context,
         Results.runJobStart(context, {
-          id: operation.id,
-          name: operation.name,
-          step: operation.step,
-          budgetMinutes: operation.budgetMinutes,
+          id: op.id,
+          name: op.name,
+          step: op.step,
+          budgetMinutes: op.budgetMinutes,
         }),
-      );
-    case "DriverJobEnd":
-      return withStateMutation(
+      ),
+    DriverJobEnd: (op) =>
+      withStateMutation(
         context,
         Results.runJobEnd(context, {
-          id: operation.id,
-          outcome: operation.outcome,
-          verification: operation.verification,
+          id: op.id,
+          outcome: op.outcome,
+          verification: op.verification,
         }),
-      );
-  }
+      ),
+  });
 }
 
 // Delegate the ordered sync transaction under the same state transaction.
@@ -976,10 +973,8 @@ export function runNickelOp(
   context: WorkflowContext,
   operation: NickelOp,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  switch (operation._tag) {
-    case "NickelCli":
-      return NickelRuntime.run(context, null);
-    case "NickelCliSeed":
-      return NickelRuntime.run(context, operation.from);
-  }
+  return Match.valueTags(operation, {
+    NickelCli: () => NickelRuntime.run(context, null),
+    NickelCliSeed: (op) => NickelRuntime.run(context, wire(op.from)),
+  });
 }

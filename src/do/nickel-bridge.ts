@@ -63,14 +63,13 @@ export function bridgeOutcome(result: Sys.ExecResult): Outcome.OpOutcome {
   const value = decoded.success;
   return Outcome.withValue(value.value, {
     exit: value.exit,
-    output: {
-      _tag: "Captured",
+    output: Outcome.Output.Captured({
       output: {
         stdout: value.stdout,
         stderr: value.stderr,
         stderrFirst: false,
       },
-    },
+    }),
     value: null,
   });
 }

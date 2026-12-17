@@ -7,9 +7,10 @@ import {
   activeStatuses,
   allJobOutcomes,
   stepStatuses,
+  workflowEntryPoints,
+  workflowSteps,
   workflowStatuses,
-} from "./status-vocabulary.js";
-import { workflowEntryPoints, workflowSteps } from "./workflow-vocabulary.js";
+} from "./vocabularies.js";
 import { toolResult } from "./tool-results.js";
 import { renderResult } from "./tool-result-renderer.js";
 

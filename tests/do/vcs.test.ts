@@ -1,18 +1,19 @@
 import { describe, test, expect } from "vitest";
 import * as Result from "effect/Result";
 import * as Vcs from "../../src/do/vcs.js";
+import { wire } from "../../src/vocabularies.js";
 
 describe("vcs", () => {
   test("VCS override has highest precedence", () => {
-    expect(Vcs.detectVcs("git", "jj", true, false)).toBe("git");
+    expect(wire(Vcs.detectVcs("git", "jj", true, false))).toBe("git");
   });
 
   test("state VCS precedes filesystem", () => {
-    expect(Vcs.detectVcs(null, "jj", false, true)).toBe("jj");
+    expect(wire(Vcs.detectVcs(null, "jj", false, true))).toBe("jj");
   });
 
   test("jj filesystem precedes git filesystem", () => {
-    expect(Vcs.detectVcs(null, null, true, true)).toBe("jj");
+    expect(wire(Vcs.detectVcs(null, null, true, true))).toBe("jj");
   });
 
   test("detect parses", () => {

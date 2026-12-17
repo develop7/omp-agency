@@ -15,6 +15,15 @@ import { errorText, failText, failWithCode } from "./outcome.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Vcs from "./vcs.js";
+import {
+  EntryPoint,
+  ForgeKind,
+  JobOutcome,
+  StepName,
+  StepStatus,
+  WorkflowStatus,
+  wire,
+} from "../vocabularies.js";
 
 // The legacy reset primitive: it still resets whatever it finds — no prior
 // run, stale extras, even corrupt state — EXCEPT for one invariant it must
@@ -62,14 +71,14 @@ function withLoadedState(
 /** Begin a pending workflow step and persist the updated state. */
 export function runStepStart(
   context: WorkflowContext,
-  name: string,
+  name: StepName,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
   return withLoadedState(context, (state) =>
     Effect.gen(function* () {
       if (Option.isSome(state.pendingStep)) {
         const pending = state.pendingStep.value;
         return failText(
-          `do-results: pendingStep '${pending.name}' already active — call step-end before starting '${name}'`,
+          `do-results: pendingStep '${wire(pending.name)}' already active — call step-end before starting '${wire(name)}'`,
         );
       }
       const timestamp = yield* Effect.sync(nowIso);
@@ -83,7 +92,7 @@ export function runStepStart(
             Option.getOrNull(State.stateGetJson("pendingStep", updated)),
           ],
         ]),
-        Outcome.withStdout(`pending: ${name}\n`),
+        Outcome.withStdout(`pending: ${wire(name)}\n`),
       );
     }),
   );
@@ -99,7 +108,7 @@ export function runStepStart(
 // otherwise surfaces this one message verbatim.
 function unfinishedJobBlocker(
   operation: string,
-  stepName: string,
+  stepName: StepName,
   state: State.State,
 ): string | null {
   // `done` is the global yield: recording it lets `terminalize` mark the
@@ -108,10 +117,12 @@ function unfinishedJobBlocker(
   // step blocks only on the jobs it owns.
   const open = State.unfinishedJobs(state);
   const blocking =
-    stepName === "done" ? open : open.filter((job) => job.step === stepName);
+    stepName._tag === "done"
+      ? open
+      : open.filter((job) => job.step._tag === stepName._tag);
   if (blocking.length === 0) return null;
   return (
-    `do-results: unfinished job(s) block ${operation} for '${stepName}': ` +
+    `do-results: unfinished job(s) block ${operation} for '${wire(stepName)}': ` +
     `${State.jobIdList(blocking)} — resolve with job-end first (non-completed outcomes require a verification reason)`
   );
 }
@@ -122,10 +133,10 @@ function unfinishedJobBlocker(
 // refused `end` leaves the pendingStep intact for a corrected retry with a
 // reason.
 function skippedReasonGuard(
-  status: string,
+  status: StepStatus,
   reason: Option.Option<string>,
 ): string | null {
-  return status === "skipped" && Option.isNone(reason)
+  return status._tag === "skipped" && Option.isNone(reason)
     ? "do-results: reason required for skipped status — record why the step did not run"
     : null;
 }
@@ -133,7 +144,7 @@ function skippedReasonGuard(
 /** Complete the pending workflow step and persist the updated state. */
 export function runStepEnd(
   context: WorkflowContext,
-  status: string,
+  status: StepStatus,
   verification: string,
   reason: Option.Option<string>,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
@@ -152,12 +163,9 @@ export function runStepEnd(
       const completed = yield* Effect.sync(nowIso);
       const timing = yield* validInterval(pending.startedAt, completed);
       if (Result.isFailure(timing)) return failText(timing.failure);
-      const parsedStatus = State.parseStepStatus(status);
-      if (Option.isNone(parsedStatus))
-        return failText(`state: invalid step status '${status}'`);
       const step: State.Step = {
         name: pending.name,
-        status: parsedStatus.value,
+        status,
         verification,
         startedAt: pending.startedAt,
         completedAt: completed,
@@ -174,7 +182,7 @@ export function runStepEnd(
       return Outcome.withValue(
         recordedStepValue(updated),
         Outcome.withStdout(
-          `recorded: ${pending.name} ${status} (steps=${updated.steps.length}, pending=none)\n`,
+          `recorded: ${wire(pending.name)} ${wire(status)} (steps=${updated.steps.length}, pending=none)\n`,
         ),
       );
     });
@@ -184,8 +192,8 @@ export function runStepEnd(
 /** Correctively record a completed step with explicit timestamps and reason. */
 export function runStep(
   context: WorkflowContext,
-  name: string,
-  status: string,
+  name: StepName,
+  status: StepStatus,
   verification: string,
   startedAt: string,
   completedAt: string,
@@ -201,12 +209,9 @@ export function runStep(
       const actualEnd = yield* resolveNow(completedAt);
       const timing = yield* validInterval(actualStart, actualEnd);
       if (Result.isFailure(timing)) return failText(timing.failure);
-      const parsedStatus = State.parseStepStatus(status);
-      if (Option.isNone(parsedStatus))
-        return failText(`state: invalid step status '${status}'`);
       const step: State.Step = {
         name,
-        status: parsedStatus.value,
+        status,
         verification,
         startedAt: actualStart,
         completedAt: actualEnd,
@@ -219,7 +224,7 @@ export function runStep(
       return Outcome.withValue(
         recordedStepValue(updated),
         Outcome.withStdout(
-          `recorded: ${name} ${status} (steps=${updated.steps.length})\n`,
+          `recorded: ${wire(name)} ${wire(status)} (steps=${updated.steps.length})\n`,
         ),
       );
     });
@@ -234,7 +239,7 @@ export function runJobStart(
   input: {
     id: string;
     name: string;
-    step: string;
+    step: StepName;
     budgetMinutes: Option.Option<number>;
   },
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
@@ -262,7 +267,7 @@ export function runJobStart(
       return Outcome.withValue(
         State.jobJson(job),
         Outcome.withStdout(
-          `job-start: ${input.id} step=${input.step}${deadlineText}\n`,
+          `job-start: ${input.id} step=${wire(input.step)}${deadlineText}\n`,
         ),
       );
     }),
@@ -291,7 +296,7 @@ export function runJobEnd(
   context: WorkflowContext,
   input: {
     id: string;
-    outcome: State.JobOutcome;
+    outcome: JobOutcome;
     verification: Option.Option<string>;
   },
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
@@ -329,7 +334,7 @@ export function runJobEnd(
       return Outcome.withValue(
         result,
         Outcome.withStdout(
-          `job-end: ${input.id} ${input.outcome}${clampNote}\n`,
+          `job-end: ${input.id} ${wire(input.outcome)}${clampNote}\n`,
         ),
       );
     }),
@@ -469,7 +474,7 @@ export function runDriverInit(
     noVcs: boolean;
     minimal: boolean;
     restart: boolean;
-    from: string;
+    from: Option.Option<EntryPoint>;
     task: string;
   },
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
@@ -510,8 +515,9 @@ export function runDriverInit(
       ...State.initState(timestamp),
       jobs: carriedJobs,
     };
-    const vcsDetected = Vcs.vcsName(context.vcs) !== "unknown";
-    const isDefaultEntry = options.from === "" || options.from === "default";
+    const vcsDetected = context.vcs._tag !== "unknown";
+    const isDefaultEntry =
+      Option.isNone(options.from) || options.from.value._tag === "default";
     // A prior base is inherited only when it names a ref. Absent, empty, or
     // non-string values (hand-corrupted state) stay unset deliberately: the
     // run proceeds and the missing-base diagnostic names the remedy rather
@@ -568,8 +574,12 @@ export function runDriverInit(
         }
       }
       let withFrom: Result.Result<State.State, string> = withBase;
-      if (options.from !== "") {
-        withFrom = State.setField("from", options.from, withBase.success);
+      if (Option.isSome(options.from)) {
+        withFrom = State.setField(
+          "from",
+          wire(options.from.value),
+          withBase.success,
+        );
         if (Result.isFailure(withFrom)) return withFrom;
       }
       if (options.task === "") return withFrom;
@@ -578,7 +588,9 @@ export function runDriverInit(
     if (Result.isFailure(initialized)) return failText(initialized.failure);
     const final = initialized.success;
     yield* State.writeState(context, final);
-    const fromText = isDefaultEntry ? "default" : options.from;
+    const fromText = Option.isSome(options.from)
+      ? wire(options.from.value)
+      : "default";
     const carriedText =
       carriedJobs.length === 0
         ? ""
@@ -604,7 +616,7 @@ export function runDriverInit(
 // `"skipped"` instead (#61).
 export function runDriverSkip(
   context: WorkflowContext,
-  step: string,
+  step: StepName,
   reason: string,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
   return withLoadedState(context, (state) => {
@@ -615,7 +627,7 @@ export function runDriverSkip(
       if (started.exit !== 0) return started;
       const ended = yield* runStepEnd(
         context,
-        "skipped",
+        StepStatus.skipped(),
         "",
         Option.fromUndefinedOr(Args.nonEmpty(reason)),
       );
@@ -681,7 +693,7 @@ export function jsonValueFor(
 
 /** Record the detected forge's supported operations in workflow state. */
 export function putCapabilities(
-  forge: Forge.ForgeKind,
+  forge: ForgeKind,
   state: State.State,
 ): Result.Result<State.State, string> {
   const withCreate = State.setField(
@@ -742,19 +754,21 @@ function resolveNow(value: string): Effect.Effect<string> {
 // Only the `"done"` step drives workflow terminal status; finishing any other
 // step leaves the workflow lifecycle untouched.
 function terminalize(
-  name: string,
-  status: string,
+  name: StepName,
+  status: StepStatus,
   state: State.State,
 ): State.State {
-  if (name !== "done") return state;
+  if (name._tag !== "done") return state;
   return State.finishWorkflow(
-    status === "failed" ? "failed" : "completed",
+    status._tag === "failed"
+      ? WorkflowStatus.failed()
+      : WorkflowStatus.completed(),
     state,
   );
 }
 
 function isActiveRun(state: State.State): boolean {
-  return state.active === "working" || state.active === "waiting";
+  return state.active._tag === "working" || state.active._tag === "waiting";
 }
 
 function objectValue(fields: [string, unknown][]): unknown {

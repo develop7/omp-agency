@@ -3,6 +3,8 @@
 // streams and drops intermediate values, so composite operations declare
 // their own result.
 
+import { Data } from "effect";
+import * as Match from "effect/Match";
 import type { ExecResult } from "./sys.js";
 
 /** Project an unknown thrown value to its human-readable message. */
@@ -29,9 +31,11 @@ export type Captured = {
 
 // Captured output is rendered by the adapter; passthrough output has already
 // been connected to the adapter's streams by its child process.
-export type OpOutput =
-  | { readonly _tag: "Captured"; readonly output: Captured }
-  | { readonly _tag: "Passthrough" };
+export type OpOutput = Data.TaggedEnum<{
+  Captured: { readonly output: Captured };
+  Passthrough: {};
+}>;
+export const Output = Data.taggedEnum<OpOutput>();
 
 /** An operation's exit status, rendered output, and optional semantic value. */
 export type OpOutcome = {
@@ -41,10 +45,10 @@ export type OpOutcome = {
 };
 
 function captured(output: Captured): OpOutput {
-  return { _tag: "Captured", output };
+  return Output.Captured({ output });
 }
 
-const passthroughOutput: OpOutput = { _tag: "Passthrough" };
+const passthroughOutput: OpOutput = Output.Passthrough();
 
 // A successful operation with no output.
 export const success: OpOutcome = {
@@ -104,9 +108,9 @@ export function append(first: OpOutcome, second: OpOutcome): OpOutcome {
 }
 
 function appendOutput(first: OpOutput, second: OpOutput): OpOutput {
-  if (first._tag === "Passthrough" && second._tag === "Passthrough")
+  if (Output.$is("Passthrough")(first) && Output.$is("Passthrough")(second))
     return passthroughOutput;
-  if (first._tag === "Captured" && second._tag === "Captured") {
+  if (Output.$is("Captured")(first) && Output.$is("Captured")(second)) {
     return captured({
       stdout: first.output.stdout + second.output.stdout,
       stderr: first.output.stderr + second.output.stderr,
@@ -115,5 +119,8 @@ function appendOutput(first: OpOutput, second: OpOutput): OpOutput {
         (first.output.stdout === "" && second.output.stderrFirst),
     });
   }
-  return first._tag === "Captured" ? first : second;
+  return Match.valueTags(first, {
+    Captured: (value) => value,
+    Passthrough: () => second,
+  });
 }
