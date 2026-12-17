@@ -9,8 +9,10 @@ import type { ForgeKind, WorkflowContext } from "./context.js";
 import * as Outcome from "./outcome.js";
 import * as Sys from "./sys.js";
 
+/** Forge host classification re-exported for forge consumers. */
 export type { ForgeKind };
 
+/** The forge-op command algebra; arguments pass through verbatim. */
 export type ForgeOp =
   | { readonly _tag: "Detect" }
   | { readonly _tag: "Supports"; readonly name: string }
@@ -21,6 +23,7 @@ export type ForgeOp =
   | { readonly _tag: "IssueView"; readonly args: string[] }
   | { readonly _tag: "PrChecks"; readonly args: string[] };
 
+/** Canonical forge name, with `unknown` preserved. */
 export function forgeName(kind: ForgeKind): string {
   switch (kind) {
     case "github":
@@ -52,6 +55,7 @@ export function classifyUrl(url: string): ForgeKind {
   return "unknown";
 }
 
+/** Parse a forge-op command into its typed operation. */
 export function parseForgeOp(args: string[]): Result.Result<ForgeOp, string> {
   const required = Args.requiredNonEmpty(args);
   if (required === undefined) {
@@ -99,6 +103,7 @@ function unknownOperation(name: string): string {
   );
 }
 
+/** Whether the detected forge supports the named PR/issue operation. */
 export function supports(forge: ForgeKind, operation: string): boolean {
   return forge === "github" ? operationNames.includes(operation) : false;
 }

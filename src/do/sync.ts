@@ -13,12 +13,14 @@ import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Vcs from "./vcs.js";
 
+/** Parsed sync flags: VCS opt-out, explicit base, and stack policy. */
 export type SyncOptions = {
   noVcs: boolean;
   base: string | null;
   stack: boolean;
 };
 
+/** Fetch, inspect, resolve the base, record the sync step, and persist state. */
 export function run(
   context: WorkflowContext,
   options: SyncOptions,

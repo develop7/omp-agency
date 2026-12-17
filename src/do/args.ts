@@ -17,6 +17,7 @@ export function nonEmpty(value: string): string | undefined {
   return value === "" ? undefined : value;
 }
 
+/** True when `value` begins with `prefix`; used to strip command labels. */
 export function startsWith(prefix: string, value: string): boolean {
   return value.startsWith(prefix);
 }

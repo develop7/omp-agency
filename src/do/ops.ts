@@ -51,6 +51,7 @@ export type ResultsOp =
       readonly value: string;
     };
 
+/** Options for driver init: mode switches, seed, and task label. */
 export type DriverInitOptions = {
   review: boolean;
   noVcs: boolean;
@@ -60,6 +61,7 @@ export type DriverInitOptions = {
   task: string;
 };
 
+/** Options for starting a worker job: id, name, step, and time budget. */
 export type DriverJobStartOptions = {
   id: string;
   name: string;
@@ -67,6 +69,7 @@ export type DriverJobStartOptions = {
   budgetMinutes: number | null;
 };
 
+/** Options for ending a worker job: id, outcome, and verification/reason. */
 export type DriverJobEndOptions = {
   id: string;
   outcome: State.JobOutcome;
@@ -185,6 +188,7 @@ function headOrEmpty(values: string[]): string {
   return values[0] ?? "";
 }
 
+/** Parse a do-results subcommand into its typed operation and arguments. */
 export function parseResultsOp(
   args: string[],
 ): Result.Result<ResultsOp, ParseError> {
@@ -257,6 +261,7 @@ export function parseResultsOp(
   }
 }
 
+/** Parse a do-driver subcommand into its typed operation and arguments. */
 export function parseDriverOp(
   args: string[],
 ): Result.Result<DriverOp, ParseError> {
@@ -512,6 +517,7 @@ type ParsedSync = {
   stack: boolean;
 };
 
+/** Parse sync flags, rejecting conflicting VCS/base/stack combinations. */
 export function parseSyncOp(args: string[]): Result.Result<SyncOp, ParseError> {
   let state: ParsedSync = { noVcs: null, base: null, stack: false };
   let remaining = args;
@@ -604,12 +610,14 @@ function parseBoolean(value: string): boolean | null {
   }
 }
 
+/** Parse done, which accepts no arguments. */
 export function parseDoneOp(args: string[]): Result.Result<DoneOp, ParseError> {
   return args.length === 0
     ? Result.succeed({ _tag: "Done" })
     : Result.fail(parseError(1, "done: this command accepts no arguments"));
 }
 
+/** Parse a nickel-cli subcommand into its typed operation. */
 export function parseNickelOp(
   args: string[],
 ): Result.Result<NickelOp, ParseError> {

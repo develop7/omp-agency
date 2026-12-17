@@ -12,6 +12,7 @@ import * as Outcome from "./outcome.js";
 import { StateStore, stateStoreImpl } from "./state-store.js";
 import * as Vcs from "./vcs.js";
 
+/** One model-facing tool invocation: tool name, raw args, and output mode. */
 export type ApiRequest = {
   tool: string;
   args: string[];
@@ -20,6 +21,7 @@ export type ApiRequest = {
   workspaceDir?: string | null;
 };
 
+/** Structured tool result: exit code, captured streams, and semantic value. */
 export type ToolResult = {
   exit: number;
   stdout: string;

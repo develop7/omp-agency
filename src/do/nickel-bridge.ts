@@ -8,6 +8,7 @@ import * as Outcome from "./outcome.js";
 import { errorText } from "./outcome.js";
 import type * as Sys from "./sys.js";
 
+/** Resolve the cli-bridge script relative to the calling bundle directory. */
 export function bridgePath(bundle: string): string {
   return `${bundle}/../nickel-vm/scripts/cli-bridge.mjs`;
 }
@@ -40,6 +41,7 @@ type DecodedBridge = {
   value: unknown;
 };
 
+/** Decode the bridge's JSON response into an adapter-facing outcome. */
 export function bridgeOutcome(result: Sys.ExecResult): Outcome.OpOutcome {
   if (result.code !== 0) return Outcome.fromExec(result);
   let parsed: unknown;

@@ -13,6 +13,7 @@ import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Sys from "./sys.js";
 
+/** Forward a workflow request to the Nickel bridge and return its outcome. */
 export function run(
   context: WorkflowContext,
   seed: string | null,

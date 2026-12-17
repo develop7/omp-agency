@@ -20,6 +20,7 @@ export function failWithCode(code: number, message: string): OpOutcome {
   return failure(code, `${message}\n`);
 }
 
+/** Buffered stdout/stderr and whether stderr must be emitted first. */
 export type Captured = {
   stdout: string;
   stderr: string;
@@ -32,6 +33,7 @@ export type OpOutput =
   | { readonly _tag: "Captured"; readonly output: Captured }
   | { readonly _tag: "Passthrough" };
 
+/** An operation's exit status, rendered output, and optional semantic value. */
 export type OpOutcome = {
   exit: number;
   output: OpOutput;

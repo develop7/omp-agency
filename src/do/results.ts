@@ -58,6 +58,7 @@ function withLoadedState(
   });
 }
 
+/** Begin a pending workflow step and persist the updated state. */
 export function runStepStart(
   context: WorkflowContext,
   name: string,
@@ -128,6 +129,7 @@ function skippedReasonGuard(
     : null;
 }
 
+/** Complete the pending workflow step and persist the updated state. */
 export function runStepEnd(
   context: WorkflowContext,
   status: string,
@@ -185,6 +187,7 @@ export function runStepEnd(
   });
 }
 
+/** Correctively record a completed step with explicit timestamps and reason. */
 export function runStep(
   context: WorkflowContext,
   name: string,
@@ -335,6 +338,7 @@ export function runJobEnd(
   );
 }
 
+/** Set one state field and persist the updated state. */
 export function runSet(
   context: WorkflowContext,
   field: string,
@@ -363,6 +367,7 @@ export function runSet(
   );
 }
 
+/** Emit the encoded and human-readable workflow state. */
 export function runState(
   context: WorkflowContext,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
@@ -457,6 +462,7 @@ function validateSetValue(
   return Effect.succeed(Result.succeed(undefined));
 }
 
+/** Initialize or restart a workflow run from driver flags. */
 export function runDriverInit(
   context: WorkflowContext,
   options: {
@@ -615,6 +621,7 @@ export function runDriverSkip(
   });
 }
 
+/** Validate two canonical ISO timestamps and their ordering for a step. */
 export function validInterval(
   startedAt: string,
   completedAt: string,
@@ -649,6 +656,7 @@ const booleanFields: string[] = [
   "requireRemote",
 ];
 
+/** Decode a string field value according to the field's JSON/boolean shape. */
 export function jsonValueFor(
   field: string,
   value: string,
@@ -668,6 +676,7 @@ export function jsonValueFor(
   return Result.succeed(value);
 }
 
+/** Record the detected forge's supported operations in workflow state. */
 export function putCapabilities(
   forge: Forge.ForgeKind,
   state: State.State,
@@ -697,6 +706,7 @@ export function putCapabilities(
   );
 }
 
+/** Read the current workflow state, mapping missing or corrupt state to errors. */
 export function loadState(
   context: WorkflowContext,
 ): Effect.Effect<Result.Result<State.State, string>, never, StateStore> {

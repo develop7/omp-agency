@@ -180,6 +180,7 @@ export type StateStoreShape = {
   ): A;
 };
 
+/** The default SQLite-backed state store implementation. */
 export const stateStoreImpl: StateStoreShape = {
   resolve: stateLocation,
   read(location) {
@@ -249,8 +250,10 @@ export const stateStoreImpl: StateStoreShape = {
   },
 };
 
+/** Effect service tag for the workflow state store. */
 export class StateStore extends Context.Service<StateStore, StateStoreShape>()(
   "agency/StateStore",
 ) {}
 
+/** Layer providing the default SQLite-backed state store. */
 export const StateStoreLive = Layer.succeed(StateStore, stateStoreImpl);

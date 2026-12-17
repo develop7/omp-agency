@@ -12,6 +12,7 @@ import * as Results from "./results.js";
 import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 
+/** One timed workflow step row in a done summary. */
 export type DoneRow = {
   step: State.Step;
   seconds: number;
@@ -29,6 +30,7 @@ export type DoneSummary = {
   jobs: State.Job[];
 };
 
+/** Compute and render the done summary for the current workflow state. */
 export function run(
   context: WorkflowContext,
 ): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
@@ -331,6 +333,7 @@ function skippedName(step: State.Step): string {
   return `${step.name}:${step.reason ?? "unspecified"}`;
 }
 
+/** Format a duration in seconds as seconds or minutes+seconds. */
 export function fmtDur(seconds: number): string {
   return seconds < 60
     ? `${seconds}s`

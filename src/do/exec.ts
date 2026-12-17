@@ -116,6 +116,7 @@ export function execInherit(
   });
 }
 
+/** Execute a command in an explicit workspace directory, capturing output. */
 export function execAt(
   workspaceDir: string | null,
   command: string,
@@ -124,6 +125,7 @@ export function execAt(
   return exec(workspaceDir, command, args);
 }
 
+/** Execute a command in an explicit workspace with stdin input, capturing output. */
 export function execInputAt(
   workspaceDir: string | null,
   command: string,
@@ -133,6 +135,7 @@ export function execInputAt(
   return exec(workspaceDir, command, args, input);
 }
 
+/** Execute a command in an explicit workspace with inherited streams. */
 export function execInheritAt(
   workspaceDir: string | null,
   command: string,
