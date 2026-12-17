@@ -239,24 +239,6 @@ export function renderFacts(summary: DoneSummary): string {
   );
 }
 
-// Compatibility wrapper for callers that supply an explicit total duration.
-export function render(
-  state: State.State,
-  totalDuration: number,
-): Effect.Effect<string> {
-  return Effect.gen(function* () {
-    const summary = yield* compute(state);
-    if (Result.isFailure(summary)) {
-      return `done: ${summary.failure}\n`;
-    }
-    const overridden: DoneSummary = {
-      ...summary.success,
-      totalSeconds: totalDuration,
-    };
-    return renderMarkdown(overridden) + renderFacts(overridden);
-  });
-}
-
 function timedStep(step: State.Step): Result.Result<DoneRow, string> {
   const started = isoToEpoch(step.startedAt);
   const completed = isoToEpoch(step.completedAt);

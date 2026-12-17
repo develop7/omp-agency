@@ -16,6 +16,23 @@ function step(
   return { name, status, verification, startedAt, completedAt, reason };
 }
 
+function renderWithTotal(
+  state: State.State,
+  totalDuration: number,
+): Promise<string> {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const summary = yield* DoneSummary.compute(state);
+      if (Result.isFailure(summary)) return `done: ${summary.failure}\n`;
+      const overridden = { ...summary.success, totalSeconds: totalDuration };
+      return (
+        DoneSummary.renderMarkdown(overridden) +
+        DoneSummary.renderFacts(overridden)
+      );
+    }),
+  );
+}
+
 describe("done", () => {
   test("seconds duration format", () => {
     expect(DoneSummary.fmtDur(12)).toBe("12s");
@@ -54,7 +71,7 @@ describe("done", () => {
   };
 
   test("render markdown and facts", async () => {
-    const rendered = await Effect.runPromise(DoneSummary.render(state, 20));
+    const rendered = await renderWithTotal(state, 20);
     expect(rendered).toContain("| Step | Status | Duration | Verification |");
     expect(rendered).toContain("| slow-check | ✓ | **12s** | all \\| good |");
     expect(rendered).toContain("totalSeconds=20");
@@ -86,14 +103,12 @@ describe("done", () => {
   });
 
   test("pending step has an in-progress row and is named in facts", async () => {
-    const pendingRendered = await Effect.runPromise(
-      DoneSummary.render(
-        {
-          ...state,
-          pendingStep: { name: "ci", startedAt: "2024-01-01T00:00:20Z" },
-        },
-        20,
-      ),
+    const pendingRendered = await renderWithTotal(
+      {
+        ...state,
+        pendingStep: { name: "ci", startedAt: "2024-01-01T00:00:20Z" },
+      },
+      20,
     );
     expect(pendingRendered).toContain("| ci | ⋯ |");
     expect(pendingRendered).toContain("pendingStep=ci");
