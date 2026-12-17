@@ -5,6 +5,7 @@
 // Known fields are encoded in historical order, unknown fields sorted by key.
 
 import { Effect } from "effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { workflowSteps } from "../workflow-vocabulary.js";
 import type { StoreIdentity } from "./context.js";
@@ -55,16 +56,18 @@ function vocabulary<T extends string>(
   values: readonly T[],
   invalid: (value: string) => string,
 ): {
-  parse(value: string): T | null;
+  parse(value: string): Option.Option<T>;
   valid(value: string): Result.Result<T, string>;
 } {
-  const parse = (value: string): T | null =>
-    (values as readonly string[]).includes(value) ? (value as T) : null;
+  const parse = (value: string): Option.Option<T> =>
+    (values as readonly string[]).includes(value)
+      ? Option.some(value as T)
+      : Option.none();
   const valid = (value: string): Result.Result<T, string> => {
     const parsed = parse(value);
-    return parsed === null
+    return Option.isNone(parsed)
       ? Result.fail(invalid(value))
-      : Result.succeed(parsed);
+      : Result.succeed(parsed.value);
   };
   return { parse, valid };
 }
@@ -99,14 +102,14 @@ export type PendingStep = {
   startedAt: string;
 };
 
-/** A completed workflow step. `reason` is null when absent. */
+/** A completed workflow step. `reason` is absent when none was recorded. */
 export type Step = {
   name: string;
   status: StepStatus;
   verification: string;
   startedAt: string;
   completedAt: string;
-  reason: string | null;
+  reason: Option.Option<string>;
 };
 
 /**
@@ -119,22 +122,22 @@ export type Step = {
 export type FinishedJob = {
   finishedAt: string;
   outcome: JobOutcome;
-  verification: string | null;
+  verification: Option.Option<string>;
 };
 
 /**
  * A worker-owned job. Only `job-start`/`job-end` write these fields, so
  * timestamps are always driver-computed and never caller-supplied. `finished`
- * non-null means the job is finished; verification is unrepresentable while
- * it is null.
+ * present means the job is finished; verification is unrepresentable while
+ * it is absent.
  */
 export type Job = {
   id: string;
   name: string;
   step: string;
   startedAt: string;
-  deadline: string | null;
-  finished: FinishedJob | null;
+  deadline: Option.Option<string>;
+  finished: Option.Option<FinishedJob>;
 };
 
 /**
@@ -147,7 +150,7 @@ export type State = {
   active: ActiveStatus;
   status: WorkflowStatus;
   steps: Step[];
-  pendingStep: PendingStep | null;
+  pendingStep: Option.Option<PendingStep>;
   jobs: Job[];
   extras: Map<string, Json>;
 };
@@ -201,7 +204,7 @@ export const emptyState: State = {
   active: "idle",
   status: "idle",
   steps: [],
-  pendingStep: null,
+  pendingStep: Option.none(),
   jobs: [],
   extras: new Map(),
 };
@@ -221,18 +224,18 @@ export function initState(startedAt: string): State {
 
 // ── JSON primitives ─────────────────────────────────────────────────────────
 
-function asObject(value: Json): Record<string, Json> | null {
+function asObject(value: Json): Option.Option<Record<string, Json>> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, Json>)
-    : null;
+    ? Option.some(value as Record<string, Json>)
+    : Option.none();
 }
 
-function asArray(value: Json): Json[] | null {
-  return Array.isArray(value) ? value : null;
+function asArray(value: Json): Option.Option<Json[]> {
+  return Array.isArray(value) ? Option.some(value) : Option.none();
 }
 
-function asString(value: Json): string | null {
-  return typeof value === "string" ? value : null;
+function asString(value: Json): Option.Option<string> {
+  return typeof value === "string" ? Option.some(value) : Option.none();
 }
 
 /**
@@ -242,10 +245,10 @@ function asString(value: Json): string | null {
 function stringValue(
   key: string,
   object: Record<string, Json>,
-): Result.Result<string | null, string> {
-  if (!(key in object)) return Result.succeed(null);
+): Result.Result<Option.Option<string>, string> {
+  if (!(key in object)) return Result.succeed(Option.none());
   const text = asString(object[key]);
-  return text === null
+  return Option.isNone(text)
     ? Result.fail(`state: field '${key}' must be a string`)
     : Result.succeed(text);
 }
@@ -256,9 +259,9 @@ function requiredString(
 ): Result.Result<string, string> {
   const value = stringValue(key, object);
   if (Result.isFailure(value)) return Result.fail(value.failure);
-  return value.success === null
+  return Option.isNone(value.success)
     ? Result.fail(`state: field '${key}' must be a string`)
-    : Result.succeed(value.success);
+    : Result.succeed(value.success.value);
 }
 
 function optionalString(
@@ -268,7 +271,7 @@ function optionalString(
 ): Result.Result<string, string> {
   const value = stringValue(key, object);
   if (Result.isFailure(value)) return Result.fail(value.failure);
-  return Result.succeed(value.success ?? fallback);
+  return Result.succeed(Option.getOrElse(value.success, () => fallback));
 }
 
 /** Order-preserving first-failure traversal (the codec's Either-traverse). */
@@ -283,13 +286,13 @@ function sequence<A>(
   return Result.succeed(values);
 }
 
-function firstDuplicate(values: string[]): string | null {
+function firstDuplicate(values: string[]): Option.Option<string> {
   const seen = new Set<string>();
   for (const value of values) {
-    if (seen.has(value)) return value;
+    if (seen.has(value)) return Option.some(value);
     seen.add(value);
   }
-  return null;
+  return Option.none();
 }
 
 // ── Invariants ──────────────────────────────────────────────────────────────
@@ -312,7 +315,7 @@ export function validStep(step: Step): Result.Result<Step, string> {
   if (Result.isFailure(name)) return Result.fail(name.failure);
   const status = stepVocab.valid(step.status);
   if (Result.isFailure(status)) return Result.fail(status.failure);
-  return step.status === "skipped" && step.reason === null
+  return step.status === "skipped" && Option.isNone(step.reason)
     ? Result.fail(
         `state: step '${step.name}' is skipped but has no reason — record why it did not run`,
       )
@@ -321,22 +324,24 @@ export function validStep(step: Step): Result.Result<Step, string> {
 
 function parseStep(value: Json): Result.Result<Step, string> {
   const object = asObject(value);
-  if (object === null) return Result.fail("state: each step must be an object");
-  const name = requiredString("name", object);
+  if (Option.isNone(object))
+    return Result.fail("state: each step must be an object");
+  const fields = object.value;
+  const name = requiredString("name", fields);
   if (Result.isFailure(name)) return Result.fail(name.failure);
   const named = validStepName(name.success);
   if (Result.isFailure(named)) return Result.fail(named.failure);
-  const statusText = requiredString("status", object);
+  const statusText = requiredString("status", fields);
   if (Result.isFailure(statusText)) return Result.fail(statusText.failure);
   const status = stepVocab.valid(statusText.success);
   if (Result.isFailure(status)) return Result.fail(status.failure);
-  const verification = requiredString("verification", object);
+  const verification = requiredString("verification", fields);
   if (Result.isFailure(verification)) return Result.fail(verification.failure);
-  const startedAt = requiredString("startedAt", object);
+  const startedAt = requiredString("startedAt", fields);
   if (Result.isFailure(startedAt)) return Result.fail(startedAt.failure);
-  const completedAt = requiredString("completedAt", object);
+  const completedAt = requiredString("completedAt", fields);
   if (Result.isFailure(completedAt)) return Result.fail(completedAt.failure);
-  const reason = stringValue("reason", object);
+  const reason = stringValue("reason", fields);
   if (Result.isFailure(reason)) return Result.fail(reason.failure);
   return validStep({
     name: name.success,
@@ -350,60 +355,66 @@ function parseStep(value: Json): Result.Result<Step, string> {
 
 function parsePending(value: Json): Result.Result<PendingStep, string> {
   const object = asObject(value);
-  if (object === null)
+  if (Option.isNone(object))
     return Result.fail("state: pendingStep must be an object");
-  const name = requiredString("name", object);
+  const fields = object.value;
+  const name = requiredString("name", fields);
   if (Result.isFailure(name)) return Result.fail(name.failure);
   if (!(workflowSteps as readonly string[]).includes(name.success))
     return Result.fail(`state: unknown pending step '${name.success}'`);
-  const startedAt = requiredString("startedAt", object);
+  const startedAt = requiredString("startedAt", fields);
   if (Result.isFailure(startedAt)) return Result.fail(startedAt.failure);
   return Result.succeed({ name: name.success, startedAt: startedAt.success });
 }
 
 function parseJob(value: Json): Result.Result<Job, string> {
   const object = asObject(value);
-  if (object === null) return Result.fail("state: each job must be an object");
-  const id = requiredString("id", object);
+  if (Option.isNone(object))
+    return Result.fail("state: each job must be an object");
+  const fields = object.value;
+  const id = requiredString("id", fields);
   if (Result.isFailure(id)) return Result.fail(id.failure);
-  const name = requiredString("name", object);
+  const name = requiredString("name", fields);
   if (Result.isFailure(name)) return Result.fail(name.failure);
-  const step = requiredString("step", object);
+  const step = requiredString("step", fields);
   if (Result.isFailure(step)) return Result.fail(step.failure);
-  const startedAt = requiredString("startedAt", object);
+  const startedAt = requiredString("startedAt", fields);
   if (Result.isFailure(startedAt)) return Result.fail(startedAt.failure);
-  const deadline = stringValue("deadline", object);
+  const deadline = stringValue("deadline", fields);
   if (Result.isFailure(deadline)) return Result.fail(deadline.failure);
-  const finishedAt = stringValue("finishedAt", object);
+  const finishedAt = stringValue("finishedAt", fields);
   if (Result.isFailure(finishedAt)) return Result.fail(finishedAt.failure);
-  const outcomeValue = stringValue("outcome", object);
+  const outcomeValue = stringValue("outcome", fields);
   if (Result.isFailure(outcomeValue)) return Result.fail(outcomeValue.failure);
-  const verification = stringValue("verification", object);
+  const verification = stringValue("verification", fields);
   if (Result.isFailure(verification)) return Result.fail(verification.failure);
 
-  let finished: FinishedJob | null;
+  let finished: Option.Option<FinishedJob>;
   if (
-    finishedAt.success === null &&
-    outcomeValue.success === null &&
-    verification.success === null
+    Option.isNone(finishedAt.success) &&
+    Option.isNone(outcomeValue.success) &&
+    Option.isNone(verification.success)
   ) {
-    finished = null;
+    finished = Option.none();
   } else if (
-    finishedAt.success === null &&
-    outcomeValue.success === null &&
-    verification.success !== null
+    Option.isNone(finishedAt.success) &&
+    Option.isNone(outcomeValue.success) &&
+    Option.isSome(verification.success)
   ) {
     return Result.fail(
       `state: job '${id.success}' verification requires a finished job`,
     );
-  } else if (finishedAt.success !== null && outcomeValue.success !== null) {
-    const outcome = jobVocab.valid(outcomeValue.success);
+  } else if (
+    Option.isSome(finishedAt.success) &&
+    Option.isSome(outcomeValue.success)
+  ) {
+    const outcome = jobVocab.valid(outcomeValue.success.value);
     if (Result.isFailure(outcome)) return Result.fail(outcome.failure);
-    finished = {
-      finishedAt: finishedAt.success,
+    finished = Option.some({
+      finishedAt: finishedAt.success.value,
       outcome: outcome.success,
       verification: verification.success,
-    };
+    });
   } else {
     return Result.fail(
       `state: job '${id.success}' must record finishedAt and outcome together`,
@@ -440,12 +451,13 @@ export function validJob(job: Job): Result.Result<void, string> {
   if (!isCanonicalIso(job.startedAt))
     return Result.fail(`state: invalid timestamp '${job.startedAt}'`);
   const finished = job.finished;
-  if (finished === null) return Result.succeed(undefined);
-  if (!isCanonicalIso(finished.finishedAt))
-    return Result.fail(`state: invalid timestamp '${finished.finishedAt}'`);
-  if (finished.finishedAt < job.startedAt)
+  if (Option.isNone(finished)) return Result.succeed(undefined);
+  const record = finished.value;
+  if (!isCanonicalIso(record.finishedAt))
+    return Result.fail(`state: invalid timestamp '${record.finishedAt}'`);
+  if (record.finishedAt < job.startedAt)
     return Result.fail(
-      `state: job '${job.id}' finishedAt '${finished.finishedAt}' precedes startedAt '${job.startedAt}'`,
+      `state: job '${job.id}' finishedAt '${record.finishedAt}' precedes startedAt '${job.startedAt}'`,
     );
   return Result.succeed(undefined);
 }
@@ -458,9 +470,9 @@ function validateUnfinishedIds(jobs: Job[]): Result.Result<void, string> {
   const duplicate = firstDuplicate(
     jobs.filter((job) => !jobFinished(job)).map((job) => job.id),
   );
-  return duplicate === null
+  return Option.isNone(duplicate)
     ? Result.succeed(undefined)
-    : Result.fail(`state: duplicate unfinished job id '${duplicate}'`);
+    : Result.fail(`state: duplicate unfinished job id '${duplicate.value}'`);
 }
 
 // ── Codec ───────────────────────────────────────────────────────────────────
@@ -474,47 +486,48 @@ export function parseState(source: string): Result.Result<State, string> {
     return Result.fail(error instanceof Error ? error.message : String(error));
   }
   const object = asObject(json);
-  if (object === null)
+  if (Option.isNone(object))
     return Result.fail("state: top-level value must be an object");
+  const fields = object.value;
 
-  const workflow = optionalString("workflow", "do", object);
+  const workflow = optionalString("workflow", "do", fields);
   if (Result.isFailure(workflow)) return Result.fail(workflow.failure);
-  const startedAt = optionalString("startedAt", "", object);
+  const startedAt = optionalString("startedAt", "", fields);
   if (Result.isFailure(startedAt)) return Result.fail(startedAt.failure);
-  const activeText = optionalString("active", "idle", object);
+  const activeText = optionalString("active", "idle", fields);
   if (Result.isFailure(activeText)) return Result.fail(activeText.failure);
   const active = activeVocab.valid(activeText.success);
   if (Result.isFailure(active)) return Result.fail(active.failure);
-  const statusText = optionalString("status", "idle", object);
+  const statusText = optionalString("status", "idle", fields);
   if (Result.isFailure(statusText)) return Result.fail(statusText.failure);
   const status = workflowVocab.valid(statusText.success);
   if (Result.isFailure(status)) return Result.fail(status.failure);
 
   let steps: Step[] = [];
-  if ("steps" in object) {
-    const values = asArray(object["steps"]);
-    if (values === null)
+  if ("steps" in fields) {
+    const values = asArray(fields["steps"]);
+    if (Option.isNone(values))
       return Result.fail("state: field 'steps' must be an array");
-    const bounded = boundedStepValues(values);
+    const bounded = boundedStepValues(values.value);
     if (Result.isFailure(bounded)) return Result.fail(bounded.failure);
     const parsed = sequence(bounded.success.map(parseStep));
     if (Result.isFailure(parsed)) return Result.fail(parsed.failure);
     steps = parsed.success;
   }
 
-  let pendingStep: PendingStep | null = null;
-  if ("pendingStep" in object && object["pendingStep"] !== null) {
-    const parsed = parsePending(object["pendingStep"]);
+  let pendingStep: Option.Option<PendingStep> = Option.none();
+  if ("pendingStep" in fields && fields["pendingStep"] !== null) {
+    const parsed = parsePending(fields["pendingStep"]);
     if (Result.isFailure(parsed)) return Result.fail(parsed.failure);
-    pendingStep = parsed.success;
+    pendingStep = Option.some(parsed.success);
   }
 
   let jobs: Job[] = [];
-  if ("jobs" in object) {
-    const values = asArray(object["jobs"]);
-    if (values === null)
+  if ("jobs" in fields) {
+    const values = asArray(fields["jobs"]);
+    if (Option.isNone(values))
       return Result.fail("state: field 'jobs' must be an array");
-    const bounded = boundedJobValues(values);
+    const bounded = boundedJobValues(values.value);
     if (Result.isFailure(bounded)) return Result.fail(bounded.failure);
     const parsed = sequence(bounded.success.map(parseJob));
     if (Result.isFailure(parsed)) return Result.fail(parsed.failure);
@@ -524,8 +537,8 @@ export function parseState(source: string): Result.Result<State, string> {
   }
 
   const extras = new Map<string, Json>();
-  for (const key of Object.keys(object)) {
-    if (!knownKeys.includes(key)) extras.set(key, object[key]);
+  for (const key of Object.keys(fields)) {
+    if (!knownKeys.includes(key)) extras.set(key, fields[key]);
   }
 
   return Result.succeed({
@@ -549,7 +562,7 @@ export function stepJson(step: Step): Json {
     startedAt: step.startedAt,
     completedAt: step.completedAt,
   };
-  if (step.reason !== null) base["reason"] = step.reason;
+  if (Option.isSome(step.reason)) base["reason"] = step.reason.value;
   return base;
 }
 
@@ -565,13 +578,13 @@ export function jobJson(job: Job): Json {
     step: job.step,
     startedAt: job.startedAt,
   };
-  if (job.deadline !== null) base["deadline"] = job.deadline;
-  const finished = job.finished;
-  if (finished !== null) {
+  if (Option.isSome(job.deadline)) base["deadline"] = job.deadline.value;
+  if (Option.isSome(job.finished)) {
+    const finished = job.finished.value;
     base["finishedAt"] = finished.finishedAt;
     base["outcome"] = finished.outcome;
-    if (finished.verification !== null)
-      base["verification"] = finished.verification;
+    if (Option.isSome(finished.verification))
+      base["verification"] = finished.verification.value;
   }
   return base;
 }
@@ -587,8 +600,8 @@ export function encodeState(state: State): Json {
   };
   // An empty ledger stays absent, mirroring pendingStep, so state files
   // without jobs keep their historical shape.
-  if (state.pendingStep !== null)
-    encoded["pendingStep"] = pendingJson(state.pendingStep);
+  if (Option.isSome(state.pendingStep))
+    encoded["pendingStep"] = pendingJson(state.pendingStep.value);
   if (state.jobs.length > 0) encoded["jobs"] = state.jobs.map(jobJson);
   for (const key of [...state.extras.keys()].sort())
     encoded[key] = state.extras.get(key) as Json;
@@ -601,36 +614,38 @@ export function stringifyState(state: State): string {
 }
 
 /**
- * Project one field as JSON. `undefined` means absent (an empty job ledger
- * included); a present JSON null stays a value.
+ * Project one field as JSON. `None` means absent (an empty job ledger
+ * included); a present JSON null stays a `Some` value.
  */
-export function stateGetJson(key: string, state: State): Json | undefined {
+export function stateGetJson(key: string, state: State): Option.Option<Json> {
   switch (key) {
     case "workflow":
-      return state.workflow;
+      return Option.some(state.workflow);
     case "startedAt":
-      return state.startedAt;
+      return Option.some(state.startedAt);
     case "active":
-      return state.active;
+      return Option.some(state.active);
     case "status":
-      return state.status;
+      return Option.some(state.status);
     case "steps":
-      return state.steps.map(stepJson);
+      return Option.some(state.steps.map(stepJson));
     case "pendingStep":
-      return state.pendingStep === null
-        ? undefined
-        : pendingJson(state.pendingStep);
+      return Option.map(state.pendingStep, pendingJson);
     case "jobs":
-      return state.jobs.length === 0 ? undefined : state.jobs.map(jobJson);
+      return state.jobs.length === 0
+        ? Option.none()
+        : Option.some(state.jobs.map(jobJson));
     default:
-      return state.extras.get(key);
+      return Option.fromUndefinedOr(state.extras.get(key));
   }
 }
 
 /** The shell helper's string projection: absent/non-string fields are empty. */
 export function stateGet(key: string, state: State): string {
   const value = stateGetJson(key, state);
-  return typeof value === "string" ? value : "";
+  return Option.isSome(value) && typeof value.value === "string"
+    ? value.value
+    : "";
 }
 
 /**
@@ -661,9 +676,9 @@ export function setField(
 ): Result.Result<State, string> {
   const stringField = (): Result.Result<string, string> => {
     const text = asString(value);
-    return text === null
+    return Option.isNone(text)
       ? Result.fail(`state: field '${key}' must be a string`)
-      : Result.succeed(text);
+      : Result.succeed(text.value);
   };
   switch (key) {
     case "workflow":
@@ -696,9 +711,9 @@ export function setField(
     }
     case "steps": {
       const values = asArray(value);
-      if (values === null)
+      if (Option.isNone(values))
         return Result.fail("state: field 'steps' must be an array");
-      const bounded = boundedStepValues(values);
+      const bounded = boundedStepValues(values.value);
       if (Result.isFailure(bounded)) return Result.fail(bounded.failure);
       const steps = sequence(bounded.success.map(parseStep));
       if (Result.isFailure(steps)) return Result.fail(steps.failure);
@@ -706,10 +721,13 @@ export function setField(
     }
     case "pendingStep": {
       if (value === null)
-        return Result.succeed({ ...state, pendingStep: null });
+        return Result.succeed({ ...state, pendingStep: Option.none() });
       const pending = parsePending(value);
       if (Result.isFailure(pending)) return Result.fail(pending.failure);
-      return Result.succeed({ ...state, pendingStep: pending.success });
+      return Result.succeed({
+        ...state,
+        pendingStep: Option.some(pending.success),
+      });
     }
     case "jobs":
       return Result.fail(
@@ -727,7 +745,7 @@ export function setField(
 
 /** Whether the job carries its finish component — the one "is it done" question. */
 export function jobFinished(job: Job): boolean {
-  return job.finished !== null;
+  return Option.isSome(job.finished);
 }
 
 /**
@@ -764,30 +782,34 @@ export function appendStep(
 }
 
 /** Parse the stored deadline once for stall evaluation and diagnostics.
- * `null` means the job has no deadline; a failed Result carries the raw text
+ * `None` means the job has no deadline; a failed Result carries the raw text
  * when the stored value cannot be parsed. */
-export function deadlineEpoch(job: Job): Result.Result<number, string> | null {
-  if (job.deadline === null) return null;
-  const epoch = isoToEpoch(job.deadline);
-  return Result.isFailure(epoch)
-    ? Result.fail(job.deadline)
-    : (epoch as Result.Result<number, string>);
+export function deadlineEpoch(
+  job: Job,
+): Option.Option<Result.Result<number, string>> {
+  return Option.map(job.deadline, (deadline) => {
+    const epoch = isoToEpoch(deadline);
+    return Result.isFailure(epoch) ? Result.fail(deadline) : epoch;
+  });
 }
 
 /** A job whose persisted deadline has already passed at `nowEpoch`. An
  * unparsable deadline never counts as stalled. */
 export function jobStalled(nowEpoch: number, job: Job): boolean {
   const parsed = deadlineEpoch(job);
-  return parsed !== null && Result.isSuccess(parsed)
-    ? parsed.success < nowEpoch
+  return Option.isSome(parsed) && Result.isSuccess(parsed.value)
+    ? parsed.value.success < nowEpoch
     : false;
 }
 
-/** The raw stored deadline when it cannot be parsed; null otherwise, so the
+/** The raw stored deadline when it cannot be parsed; `None` otherwise, so the
  * summary can mark the contract breakage that `jobStalled` treats as unstalled. */
-export function unparsableDeadline(job: Job): string | null {
+export function unparsableDeadline(job: Job): Option.Option<string> {
   const parsed = deadlineEpoch(job);
-  return parsed !== null && Result.isFailure(parsed) ? parsed.failure : null;
+  if (Option.isNone(parsed)) return Option.none();
+  return Result.isFailure(parsed.value)
+    ? Option.some(parsed.value.failure)
+    : Option.none();
 }
 
 /**
@@ -849,13 +871,16 @@ export function finishNeedsClamp(job: Job, completedAt: string): boolean {
 export function resolveJob(
   jobId: string,
   outcome: JobOutcome,
-  verification: string | null,
+  verification: Option.Option<string>,
   completedAt: string,
   state: State,
 ): Result.Result<State, string> {
   const index = state.jobs.findIndex((job) => unfinishedJobWithId(jobId, job));
   if (index < 0) return Result.fail(`state: no unfinished job '${jobId}'`);
-  if (outcome !== "completed" && (verification === null || verification === ""))
+  if (
+    outcome !== "completed" &&
+    (Option.isNone(verification) || verification.value === "")
+  )
     return Result.fail(
       `state: job '${jobId}' outcome '${outcome}' requires a recorded reason (verification)`,
     );
@@ -866,18 +891,21 @@ export function resolveJob(
     ? job.startedAt
     : completedAt;
   const jobs = [...state.jobs];
-  jobs[index] = { ...job, finished: { finishedAt, outcome, verification } };
+  jobs[index] = {
+    ...job,
+    finished: Option.some({ finishedAt, outcome, verification }),
+  };
   return Result.succeed({ ...state, jobs });
 }
 
 /** Record the step awaiting completion. */
 export function startPending(pending: PendingStep, state: State): State {
-  return { ...state, pendingStep: pending };
+  return { ...state, pendingStep: Option.some(pending) };
 }
 
 /** Clear the pending step after completion. */
 export function finishPending(state: State): State {
-  return { ...state, pendingStep: null };
+  return { ...state, pendingStep: Option.none() };
 }
 
 /** Mark a terminal lifecycle result and clear active-work signaling. */
@@ -887,7 +915,7 @@ export function finishWorkflow(status: WorkflowStatus, state: State): State {
 
 // ── Persistence seam ────────────────────────────────────────────────────────
 
-type Workspace = { stateDir: string; stateRoot: string | null };
+type Workspace = { stateDir: string; stateRoot: Option.Option<string> };
 type Stored = { store: StoreIdentity };
 
 /** Resolve the external database path and canonical worktree identity once. */
@@ -895,29 +923,32 @@ export function resolveStore(
   workspace: Workspace,
 ): Effect.Effect<StoreIdentity, never, StateStore> {
   return Effect.map(Effect.service(StateStore), (store) =>
-    store.resolve(workspace.stateRoot, workspace.stateDir),
+    store.resolve(Option.getOrNull(workspace.stateRoot), workspace.stateDir),
   );
 }
 
 /** Read the one current snapshot without creating a database or schema. */
 export function readState(
   ctx: Stored,
-): Effect.Effect<Result.Result<State | null, string>, never, StateStore> {
+): Effect.Effect<
+  Result.Result<Option.Option<State>, string>,
+  never,
+  StateStore
+> {
   return Effect.flatMap(Effect.service(StateStore), (store) =>
-    Effect.sync((): Result.Result<State | null, string> => {
-      let source: string | null;
+    Effect.sync((): Result.Result<Option.Option<State>, string> => {
       try {
-        source = store.read(ctx.store);
+        const source = store.read(ctx.store);
+        if (source === null) return Result.succeed(Option.none());
+        const parsed = parseState(source);
+        return Result.isFailure(parsed)
+          ? Result.fail(
+              `state: cannot parse ${ctx.store.dbPath}: ${parsed.failure}`,
+            )
+          : Result.succeed(Option.some(parsed.success));
       } catch (error) {
         return Result.fail(errorText(error));
       }
-      if (source === null) return Result.succeed(null);
-      const parsed = parseState(source);
-      return Result.isFailure(parsed)
-        ? Result.fail(
-            `state: cannot parse ${ctx.store.dbPath}: ${parsed.failure}`,
-          )
-        : (parsed as Result.Result<State | null, string>);
     }),
   );
 }
@@ -974,22 +1005,22 @@ export function legacyStatePath(workspace: string): string {
  */
 export function readLegacyState(
   workspace: string,
-): Effect.Effect<Result.Result<State | null, string>> {
+): Effect.Effect<Result.Result<Option.Option<State>, string>> {
   const path = legacyStatePath(workspace);
   return Effect.catchDefect(
     Effect.map(
       Sys.readUtf8(path),
-      (source): Result.Result<State | null, string> => {
+      (source): Result.Result<Option.Option<State>, string> => {
         const parsed = parseState(source);
         return Result.isFailure(parsed)
           ? Result.fail(`state: cannot parse ${path}: ${parsed.failure}`)
-          : (parsed as Result.Result<State | null, string>);
+          : Result.succeed(Option.some(parsed.success));
       },
     ),
     (error) =>
       Effect.succeed(
         (error as NodeJS.ErrnoException).code === "ENOENT"
-          ? Result.succeed(null)
+          ? Result.succeed(Option.none())
           : Result.fail(errorText(error)),
       ),
   );

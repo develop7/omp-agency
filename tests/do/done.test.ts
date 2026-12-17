@@ -1,5 +1,6 @@
 import { describe, test, expect } from "vitest";
 import { Effect } from "effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as DoneSummary from "../../src/do/done-summary.js";
 import * as Results from "../../src/do/results.js";
@@ -11,7 +12,7 @@ function step(
   verification: string,
   startedAt: string,
   completedAt: string,
-  reason: string | null = null,
+  reason: Option.Option<string> = Option.none(),
 ): State.Step {
   return { name, status, verification, startedAt, completedAt, reason };
 }
@@ -65,7 +66,7 @@ describe("done", () => {
         "not run",
         "2024-01-01T00:00:20Z",
         "2024-01-01T00:00:20Z",
-        "not needed",
+        Option.some("not needed"),
       ),
     ],
   };
@@ -106,7 +107,10 @@ describe("done", () => {
     const pendingRendered = await renderWithTotal(
       {
         ...state,
-        pendingStep: { name: "ci", startedAt: "2024-01-01T00:00:20Z" },
+        pendingStep: Option.some({
+          name: "ci",
+          startedAt: "2024-01-01T00:00:20Z",
+        }),
       },
       20,
     );

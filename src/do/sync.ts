@@ -2,6 +2,7 @@
 // inspect, resolve base, record the sync step, and persist state.
 
 import { Effect } from "effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import type { WorkflowContext } from "./context.js";
 import * as Forge from "./forge.js";
@@ -130,7 +131,7 @@ function failSync(
         ),
       );
     }
-    if (existing.success === null) {
+    if (Option.isNone(existing.success)) {
       // Sync can fail before it creates state, leaving nothing to mark failed.
       return outcome;
     }
@@ -138,7 +139,7 @@ function failSync(
       Effect.map(
         State.writeState(
           context,
-          State.finishWorkflow("failed", existing.success),
+          State.finishWorkflow("failed", existing.success.value),
         ),
         (): Result.Result<void, string> => Result.succeed(undefined),
       ),
@@ -169,7 +170,9 @@ function resolveContext(
     if (Result.isFailure(initial)) {
       return Result.fail(failText(`sync: ${initial.failure}`));
     }
-    const state0 = initial.success ?? State.initState(startedAt);
+    const state0 = Option.getOrElse(initial.success, () =>
+      State.initState(startedAt),
+    );
     const state1 = putSyncFields(context, options.noVcs, state0);
     if (Result.isFailure(state1)) {
       return Result.fail(failText(`sync: ${state1.failure}`));
@@ -262,7 +265,7 @@ function recordPhase(
       verification: `${fetchState}; vcs=${Vcs.vcsName(context.vcs)}; forge=${Forge.forgeName(context.forge)}; noVcs=${options.noVcs}; base=${resolved.base}`,
       startedAt,
       completedAt: completed,
-      reason: null,
+      reason: Option.none(),
     };
     const appended = State.appendStep(step, resolved.state);
     if (Result.isFailure(appended)) {

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Ops from "../../src/do/ops.js";
 import * as Results from "../../src/do/results.js";
@@ -53,7 +54,7 @@ function step(
   verification: string,
   startedAt: string,
   completedAt: string,
-  reason: string | null = null,
+  reason: Option.Option<string> = Option.none(),
 ): State.Step {
   return { name, status, verification, startedAt, completedAt, reason };
 }
@@ -63,19 +64,19 @@ const fullJob: State.Job = {
   name: "Pass 1 structure review",
   step: "police",
   startedAt: "2026-10-16T12:00:00Z",
-  deadline: "2026-10-16T12:10:00Z",
-  finished: {
+  deadline: Option.some("2026-10-16T12:10:00Z"),
+  finished: Option.some({
     finishedAt: "2026-10-16T12:07:41Z",
     outcome: "completed",
-    verification: "reviewed 12 files",
-  },
+    verification: Option.some("reviewed 12 files"),
+  }),
 };
 
 const openJob: State.Job = {
   ...fullJob,
   id: "police-pass2",
   name: "Pass 2 detail review",
-  finished: null,
+  finished: Option.none(),
 };
 
 describe("state codec", () => {
@@ -94,17 +95,23 @@ describe("state codec", () => {
       '{"workflow":"do","startedAt":"2024-01-01T00:00:00Z","active":"working","status":"running","steps":[],"pendingStep":null,"customField":{"nested":[true,2]},"customText":"kept"}';
     const encoded = State.stringifyState(successOf(State.parseState(source)));
     const roundTripped = successOf(State.parseState(encoded));
-    expect(State.stateGetJson("customField", roundTripped)).not.toBeUndefined();
+    expect(Option.isSome(State.stateGetJson("customField", roundTripped))).toBe(
+      true,
+    );
 
     const withNewField = successOf(
       State.setField("newFlag", true, roundTripped),
     );
-    expect(boolOf(State.stateGetJson("newFlag", withNewField))).toBe(true);
+    expect(
+      boolOf(
+        Option.getOrUndefined(State.stateGetJson("newFlag", withNewField)),
+      ),
+    ).toBe(true);
 
     const withSteps = successOf(
       State.setField("steps", JSON.parse("[]"), withNewField),
     );
-    expect(State.stateGetJson("steps", withSteps)).not.toBeUndefined();
+    expect(Option.isSome(State.stateGetJson("steps", withSteps))).toBe(true);
 
     const invalidSteps = State.setField("steps", true, withSteps);
     expect(Result.isFailure(invalidSteps)).toBe(true);
@@ -112,7 +119,9 @@ describe("state codec", () => {
     const finalState = successOf(
       State.parseState(State.stringifyState(withSteps)),
     );
-    expect(boolOf(State.stateGetJson("newFlag", finalState))).toBe(true);
+    expect(
+      boolOf(Option.getOrUndefined(State.stateGetJson("newFlag", finalState))),
+    ).toBe(true);
   });
 
   test("unknown active status is rejected", () => {
@@ -293,7 +302,7 @@ describe("state step history", () => {
 
   test("append rejects a reasonless skipped step", () => {
     const result = State.appendStep(
-      { ...nextStep, status: "skipped", reason: null },
+      { ...nextStep, status: "skipped", reason: Option.none() },
       State.emptyState,
     );
     expect(failureOf(result)).toContain("no reason");
@@ -321,10 +330,13 @@ describe("state storage", () => {
     const storageRoot = await makeTempDir("state-store-");
     const cwd = await makeTempDir("worktree-");
     const store = await runState(
-      State.resolveStore({ stateDir: cwd, stateRoot: storageRoot }),
+      State.resolveStore({
+        stateDir: cwd,
+        stateRoot: Option.some(storageRoot),
+      }),
     );
     const absent = await runState(State.readState({ store }));
-    expect(absent).toEqual(Result.succeed(null));
+    expect(absent).toEqual(Result.succeed(Option.none()));
   });
 
   test("round-trips through SQLite, rolls back failed transactions, isolates worktrees", async () => {
@@ -332,7 +344,10 @@ describe("state storage", () => {
     const cwd = await makeTempDir("worktree-");
     const otherWorkspace = await makeTempDir("other-worktree-");
     const store = await runState(
-      State.resolveStore({ stateDir: cwd, stateRoot: storageRoot }),
+      State.resolveStore({
+        stateDir: cwd,
+        stateRoot: Option.some(storageRoot),
+      }),
     );
     const workspace = { store };
 
@@ -342,8 +357,8 @@ describe("state storage", () => {
     await runState(State.writeState(workspace, original));
     const loaded = await runState(State.readState(workspace));
     expect(
-      Result.isSuccess(loaded) && loaded.success !== null
-        ? State.stringifyState(loaded.success)
+      Result.isSuccess(loaded) && Option.isSome(loaded.success)
+        ? State.stringifyState(loaded.success.value)
         : null,
     ).toBe(State.stringifyState(original));
 
@@ -369,13 +384,16 @@ describe("state storage", () => {
 
     const unchanged = await runState(State.readState(workspace));
     expect(
-      Result.isSuccess(unchanged) && unchanged.success !== null
-        ? State.stringifyState(unchanged.success)
+      Result.isSuccess(unchanged) && Option.isSome(unchanged.success)
+        ? State.stringifyState(unchanged.success.value)
         : null,
     ).toBe(State.stringifyState(original));
 
     const otherStore = await runState(
-      State.resolveStore({ stateDir: otherWorkspace, stateRoot: storageRoot }),
+      State.resolveStore({
+        stateDir: otherWorkspace,
+        stateRoot: Option.some(storageRoot),
+      }),
     );
     await runState(
       State.writeState(
@@ -385,8 +403,9 @@ describe("state storage", () => {
     );
     const firstAfterOther = await runState(State.readState(workspace));
     expect(
-      Result.isSuccess(firstAfterOther) && firstAfterOther.success !== null
-        ? State.stringifyState(firstAfterOther.success)
+      Result.isSuccess(firstAfterOther) &&
+        Option.isSome(firstAfterOther.success)
+        ? State.stringifyState(firstAfterOther.success.value)
         : null,
     ).toBe(State.stringifyState(original));
   });
@@ -421,7 +440,7 @@ describe("state job ledger", () => {
         '{"jobs":[{"id":"a","name":"A","step":"police","startedAt":"2026-10-16T12:00:00Z"}]}',
       ),
     );
-    expect(parsed.jobs.map((job) => job.finished)).toEqual([null]);
+    expect(parsed.jobs.map((job) => job.finished)).toEqual([Option.none()]);
   });
 
   test("an unfinished job's start must be canonical", () => {
@@ -591,11 +610,11 @@ describe("state job ledger", () => {
     const finishedFiller: State.Job = {
       ...openJob,
       id: "done-filler",
-      finished: {
+      finished: Option.some({
         finishedAt: "2026-10-16T12:05:00Z",
         outcome: "completed",
-        verification: null,
-      },
+        verification: Option.none(),
+      }),
     };
     const fillCount = State.maxPersistedJobs - two.jobs.length;
     const atLimit: State.State = {
@@ -640,7 +659,7 @@ describe("state job ledger", () => {
     const unknown = State.resolveJob(
       "ghost",
       "failed",
-      null,
+      Option.none(),
       "2026-10-16T12:05:00Z",
       withOpen,
     );
@@ -650,23 +669,25 @@ describe("state job ledger", () => {
       State.resolveJob(
         "police-pass2",
         "escalated",
-        "escalated to owner",
+        Option.some("escalated to owner"),
         "2026-10-16T12:05:00Z",
         withOpen,
       ),
     );
     const ended = resolved.jobs[0];
     expect(ended).toBeDefined();
-    expect(ended?.finished).toEqual({
-      finishedAt: "2026-10-16T12:05:00Z",
-      outcome: "escalated",
-      verification: "escalated to owner",
-    });
+    expect(ended?.finished).toEqual(
+      Option.some({
+        finishedAt: "2026-10-16T12:05:00Z",
+        outcome: "escalated",
+        verification: Option.some("escalated to owner"),
+      }),
+    );
 
     const twice = State.resolveJob(
       "police-pass2",
       "completed",
-      null,
+      Option.none(),
       "2026-10-16T12:06:00Z",
       resolved,
     );
