@@ -34,45 +34,41 @@ export type DoneSummary = {
 };
 
 /** Compute and render the done summary for the current workflow state. */
-export function run(
+export const run = Effect.fn("DoneSummary.run")(function* (
   context: WorkflowContext,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Effect.gen(function* () {
-    const loaded = yield* Results.loadState(context);
-    if (Result.isFailure(loaded)) {
-      const error = loaded.failure;
-      return failText(
-        Args.startsWith("do-results: ", error)
-          ? `done: ${error.slice(12)}`
-          : error,
-      );
-    }
-    const state = loaded.success;
-    const jobs = State.unfinishedJobs(state);
-    if (jobs.length === 0) {
-      const summary = yield* compute(state);
-      if (Result.isFailure(summary)) {
-        return failText(`done: ${summary.failure}`);
-      }
-      const value = summary.success;
-      return Outcome.withValue(
-        summaryValue(state, value),
-        Outcome.withStdout(renderMarkdown(value) + renderFacts(value)),
-      );
-    }
-    const now = yield* Effect.sync(nowIso);
-    const current = isoToEpoch(now);
-    if (Result.isFailure(current)) {
-      return failText(`done: invalid current time: ${current.failure}`);
-    }
-    const described = jobs.map((job) =>
-      describeUnfinished(current.success, job),
-    );
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  const loaded = yield* Results.loadState(context);
+  if (Result.isFailure(loaded)) {
+    const error = loaded.failure;
     return failText(
-      `done: unfinished job(s): ${described.join(", ")} — resolve with job-end before summary (non-completed outcomes require a verification reason)`,
+      Args.startsWith("do-results: ", error)
+        ? `done: ${error.slice(12)}`
+        : error,
     );
-  });
-}
+  }
+  const state = loaded.success;
+  const jobs = State.unfinishedJobs(state);
+  if (jobs.length === 0) {
+    const summary = yield* compute(state);
+    if (Result.isFailure(summary)) {
+      return failText(`done: ${summary.failure}`);
+    }
+    const value = summary.success;
+    return Outcome.withValue(
+      summaryValue(state, value),
+      Outcome.withStdout(renderMarkdown(value) + renderFacts(value)),
+    );
+  }
+  const now = yield* Effect.sync(nowIso);
+  const current = isoToEpoch(now);
+  if (Result.isFailure(current)) {
+    return failText(`done: invalid current time: ${current.failure}`);
+  }
+  const described = jobs.map((job) => describeUnfinished(current.success, job));
+  return failText(
+    `done: unfinished job(s): ${described.join(", ")} — resolve with job-end before summary (non-completed outcomes require a verification reason)`,
+  );
+});
 
 // An unfinished job blocks summary; jobs past their deadline are additionally
 // reported as stalled so liveness failures stay visible, and an unparsable
@@ -91,79 +87,77 @@ function describeUnfinished(nowEpoch: number, job: State.Job): string {
 }
 
 // Compute all duration and status facts, failing on malformed timestamps.
-export function compute(
+export const compute = Effect.fn("DoneSummary.compute")(function* (
   state: State.State,
-): Effect.Effect<Result.Result<DoneSummary, string>> {
-  return Effect.gen(function* () {
-    const now = yield* Effect.sync(nowIso);
-    const firstStep = state.steps[0];
-    const firstStarted =
-      firstStep !== undefined
-        ? firstStep.startedAt
-        : Option.isSome(state.pendingStep)
-          ? state.pendingStep.value.startedAt
-          : state.startedAt;
-    const lastStep = state.steps[state.steps.length - 1];
-    const lastCompleted = Option.isSome(state.pendingStep)
-      ? now
-      : lastStep !== undefined
-        ? lastStep.completedAt
+): Effect.fn.Return<Result.Result<DoneSummary, string>> {
+  const now = yield* Effect.sync(nowIso);
+  const firstStep = state.steps[0];
+  const firstStarted =
+    firstStep !== undefined
+      ? firstStep.startedAt
+      : Option.isSome(state.pendingStep)
+        ? state.pendingStep.value.startedAt
         : state.startedAt;
-    const totalStart = isoToEpoch(firstStarted);
-    const totalEnd = isoToEpoch(lastCompleted);
-    const timed = state.steps.map(timedStep);
-    if (Result.isFailure(totalStart)) {
-      return Result.fail(totalStart.failure);
+  const lastStep = state.steps[state.steps.length - 1];
+  const lastCompleted = Option.isSome(state.pendingStep)
+    ? now
+    : lastStep !== undefined
+      ? lastStep.completedAt
+      : state.startedAt;
+  const totalStart = isoToEpoch(firstStarted);
+  const totalEnd = isoToEpoch(lastCompleted);
+  const timed = state.steps.map(timedStep);
+  if (Result.isFailure(totalStart)) {
+    return Result.fail(totalStart.failure);
+  }
+  if (Result.isFailure(totalEnd)) return Result.fail(totalEnd.failure);
+  const rows: DoneRow[] = [];
+  for (const item of timed) {
+    if (Result.isFailure(item)) return Result.fail(item.failure);
+    rows.push(item.success);
+  }
+  let pending: Option.Option<{ name: StepName; seconds: number }> =
+    Option.none();
+  if (Option.isSome(state.pendingStep)) {
+    const timedPendingResult = timedPending(now, state.pendingStep.value);
+    if (Result.isFailure(timedPendingResult)) {
+      return Result.fail(timedPendingResult.failure);
     }
-    if (Result.isFailure(totalEnd)) return Result.fail(totalEnd.failure);
-    const rows: DoneRow[] = [];
-    for (const item of timed) {
-      if (Result.isFailure(item)) return Result.fail(item.failure);
-      rows.push(item.success);
-    }
-    let pending: Option.Option<{ name: StepName; seconds: number }> =
-      Option.none();
-    if (Option.isSome(state.pendingStep)) {
-      const timedPendingResult = timedPending(now, state.pendingStep.value);
-      if (Result.isFailure(timedPendingResult)) {
-        return Result.fail(timedPendingResult.failure);
-      }
-      pending = Option.some(timedPendingResult.success);
-    }
-    const totalDuration = Math.max(0, totalEnd.success - totalStart.success);
-    const nonSkipped = rows.filter(
-      (item) => !StepStatus.$is("skipped")(item.step.status),
-    );
-    const durations = nonSkipped.map((item) => ({
-      step: item.step,
-      seconds: item.seconds,
+    pending = Option.some(timedPendingResult.success);
+  }
+  const totalDuration = Math.max(0, totalEnd.success - totalStart.success);
+  const nonSkipped = rows.filter(
+    (item) => !StepStatus.$is("skipped")(item.step.status),
+  );
+  const durations = nonSkipped.map((item) => ({
+    step: item.step,
+    seconds: item.seconds,
+  }));
+  const slowest = slowestStep(durations);
+  const dominant = durations
+    .map((item) => dominantName(totalDuration, item))
+    .filter(Option.isSome)
+    .map((name) => name.value);
+  const skipped = rows
+    .filter((item) => StepStatus.$is("skipped")(item.step.status))
+    .map((item) => ({
+      name: item.step.name,
+      reason: item.step.reason,
     }));
-    const slowest = slowestStep(durations);
-    const dominant = durations
-      .map((item) => dominantName(totalDuration, item))
-      .filter(Option.isSome)
-      .map((name) => name.value);
-    const skipped = rows
-      .filter((item) => StepStatus.$is("skipped")(item.step.status))
-      .map((item) => ({
-        name: item.step.name,
-        reason: item.step.reason,
-      }));
-    const failed = rows
-      .filter((item) => StepStatus.$is("failed")(item.step.status))
-      .map((item) => item.step.name);
-    return Result.succeed({
-      rows,
-      pending,
-      totalSeconds: totalDuration,
-      slowest,
-      dominant,
-      skipped,
-      failed,
-      jobs: state.jobs,
-    });
+  const failed = rows
+    .filter((item) => StepStatus.$is("failed")(item.step.status))
+    .map((item) => item.step.name);
+  return Result.succeed({
+    rows,
+    pending,
+    totalSeconds: totalDuration,
+    slowest,
+    dominant,
+    skipped,
+    failed,
+    jobs: state.jobs,
   });
-}
+});
 
 // Render the human-facing markdown table and slowest-step line.
 export function renderMarkdown(summary: DoneSummary): string {

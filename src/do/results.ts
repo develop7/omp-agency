@@ -33,29 +33,27 @@ import {
 // and every later `job-end` would then fail `no unfinished job`, defeating the
 // liveness guarantee. Unfinished jobs block init with the same blocker shape
 // the other gates use.
-export function runInit(
+export const runInit = Effect.fn("Results.runInit")(function* (
   context: WorkflowContext,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Effect.gen(function* () {
-    const existing = yield* State.readState(context);
-    const blocking =
-      Result.isSuccess(existing) && Option.isSome(existing.success)
-        ? State.unfinishedJobs(existing.success.value)
-        : [];
-    if (blocking.length === 0) {
-      const timestamp = yield* Effect.sync(nowIso);
-      const state = State.initState(timestamp);
-      yield* State.writeState(context, state);
-      return Outcome.withValue(
-        State.encodeState(state),
-        Outcome.withStdout(`init: startedAt=${timestamp}\n`),
-      );
-    }
-    return failText(
-      `do-results: unfinished job(s) block init: ${State.jobIdList(blocking)} — resolve with job-end first`,
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  const existing = yield* State.readState(context);
+  const blocking =
+    Result.isSuccess(existing) && Option.isSome(existing.success)
+      ? State.unfinishedJobs(existing.success.value)
+      : [];
+  if (blocking.length === 0) {
+    const timestamp = yield* Effect.sync(nowIso);
+    const state = State.initState(timestamp);
+    yield* State.writeState(context, state);
+    return Outcome.withValue(
+      State.encodeState(state),
+      Outcome.withStdout(`init: startedAt=${timestamp}\n`),
     );
-  });
-}
+  }
+  return failText(
+    `do-results: unfinished job(s) block init: ${State.jobIdList(blocking)} — resolve with job-end first`,
+  );
+});
 
 function withLoadedState(
   context: WorkflowContext,
@@ -71,11 +69,11 @@ function withLoadedState(
 }
 
 /** Begin a pending workflow step and persist the updated state. */
-export function runStepStart(
+export const runStepStart = Effect.fn("Results.runStepStart")(function* (
   context: WorkflowContext,
   name: StepName,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withLoadedState(context, (state) =>
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withLoadedState(context, (state) =>
     Effect.gen(function* () {
       if (Option.isSome(state.pendingStep)) {
         const pending = state.pendingStep.value;
@@ -98,7 +96,7 @@ export function runStepStart(
       );
     }),
   );
-}
+});
 
 // Unfinished jobs block every path that records the step as complete —
 // step-end and the corrective `step` record alike — so neither can yield
@@ -143,13 +141,13 @@ function skippedReasonGuard(
 }
 
 /** Complete the pending workflow step and persist the updated state. */
-export function runStepEnd(
+export const runStepEnd = Effect.fn("Results.runStepEnd")(function* (
   context: WorkflowContext,
   status: StepStatus,
   verification: string,
   reason: Option.Option<string>,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withLoadedState(context, (state) => {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withLoadedState(context, (state) => {
     if (Option.isNone(state.pendingStep)) {
       return Effect.succeed(
         failText("do-results: no pendingStep — call step-start first"),
@@ -188,10 +186,10 @@ export function runStepEnd(
       );
     });
   });
-}
+});
 
 /** Correctively record a completed step with explicit timestamps and reason. */
-export function runStep(
+export const runStep = Effect.fn("Results.runStep")(function* (
   context: WorkflowContext,
   name: StepName,
   status: StepStatus,
@@ -199,8 +197,8 @@ export function runStep(
   startedAt: string,
   completedAt: string,
   reason: Option.Option<string>,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withLoadedState(context, (state) => {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withLoadedState(context, (state) => {
     const guard = skippedReasonGuard(status, reason);
     if (guard !== null) return Effect.succeed(failText(guard));
     const blocker = unfinishedJobBlocker("step", name, state);
@@ -230,12 +228,12 @@ export function runStep(
       );
     });
   });
-}
+});
 
 // Append a worker-owned job under a fresh id with a driver-computed startedAt
 // and optional deadline (startedAt + budgetMinutes). Callers supply no
 // timestamps, so the ledger's time fields stay trustworthy.
-export function runJobStart(
+export const runJobStart = Effect.fn("Results.runJobStart")(function* (
   context: WorkflowContext,
   input: {
     id: string;
@@ -243,8 +241,8 @@ export function runJobStart(
     step: StepName;
     budgetMinutes: Option.Option<number>;
   },
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withLoadedState(context, (state) =>
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withLoadedState(context, (state) =>
     Effect.gen(function* () {
       const started = yield* Effect.sync(nowIso);
       const deadline = deadlineAfter(started, input.budgetMinutes);
@@ -273,7 +271,7 @@ export function runJobStart(
       );
     }),
   );
-}
+});
 
 // A job's deadline is driver-computed as startedAt + budgetMinutes and is
 // persisted in the same canonical UTC format as every other timestamp.
@@ -293,15 +291,15 @@ function deadlineAfter(
 // requirement for non-completed outcomes is enforced inside
 // `State.resolveJob`, so every path that ends a job carries it; the finish
 // timestamp is driver-computed here.
-export function runJobEnd(
+export const runJobEnd = Effect.fn("Results.runJobEnd")(function* (
   context: WorkflowContext,
   input: {
     id: string;
     outcome: JobOutcome;
     verification: Option.Option<string>;
   },
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withLoadedState(context, (state) =>
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withLoadedState(context, (state) =>
     Effect.gen(function* () {
       const completed = yield* Effect.sync(nowIso);
       const resolved = State.resolveJob(
@@ -340,15 +338,15 @@ export function runJobEnd(
       );
     }),
   );
-}
+});
 
 /** Set one state field and persist the updated state. */
-export function runSet(
+export const runSet = Effect.fn("Results.runSet")(function* (
   context: WorkflowContext,
   field: string,
   value: string,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withLoadedState(context, (state) =>
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withLoadedState(context, (state) =>
     Effect.gen(function* () {
       const valid = yield* validateSetValue(context, field, value);
       const updated = ((): Result.Result<State.State, string> => {
@@ -369,28 +367,26 @@ export function runSet(
       );
     }),
   );
-}
+});
 
 /** Emit the encoded and human-readable workflow state. */
-export function runState(
+export const runState = Effect.fn("Results.runState")(function* (
   context: WorkflowContext,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Effect.gen(function* () {
-    const loaded = yield* loadState(context);
-    if (Result.isFailure(loaded)) return failText(loaded.failure);
-    return Outcome.withValue(
-      State.encodeState(loaded.success),
-      Outcome.withStdout(`${State.stringifyState(loaded.success)}\n`),
-    );
-  });
-}
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  const loaded = yield* loadState(context);
+  if (Result.isFailure(loaded)) return failText(loaded.failure);
+  return Outcome.withValue(
+    State.encodeState(loaded.success),
+    Outcome.withStdout(`${State.stringifyState(loaded.success)}\n`),
+  );
+});
 
 // Import a legacy JSON snapshot exactly once. The source stays untouched; the
 // new store, not a shadow file, becomes authoritative immediately.
-export function runMigrate(
+export const runMigrate = Effect.fn("Results.runMigrate")(function* (
   context: WorkflowContext,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Effect.gen(function* () {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* Effect.gen(function* () {
     const existing = yield* State.readState(context);
     if (Result.isFailure(existing)) {
       return failText(
@@ -450,7 +446,7 @@ export function runMigrate(
       "do-driver: migration verification did not return the imported state",
     );
   });
-}
+});
 
 // `base` names the PR-target ref every later diff op resolves and the trunk
 // guards compare against; a value that names no ref is rejected here, where
@@ -468,7 +464,7 @@ function validateSetValue(
 }
 
 /** Initialize or restart a workflow run from driver flags. */
-export function runDriverInit(
+export const runDriverInit = Effect.fn("Results.runDriverInit")(function* (
   context: WorkflowContext,
   options: {
     review: boolean;
@@ -478,8 +474,8 @@ export function runDriverInit(
     from: Option.Option<EntryPoint>;
     task: string;
   },
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Effect.gen(function* () {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* Effect.gen(function* () {
     const existing = yield* State.readState(context);
     if (Result.isFailure(existing) && !options.restart) {
       return failText(
@@ -593,7 +589,7 @@ export function runDriverInit(
       ),
     );
   });
-}
+});
 
 // `skip` is `step-start` + `step-end` under one lock, so its job guard must
 // run against the state loaded BEFORE the first half writes: a refusal raised
@@ -605,12 +601,12 @@ export function runDriverInit(
 // scheduler-level spelling (the step is NOT yet active) — a node that
 // discovers mid-step it has nothing to do closes with `runStepEnd`
 // `"skipped"` instead (#61).
-export function runDriverSkip(
+export const runDriverSkip = Effect.fn("Results.runDriverSkip")(function* (
   context: WorkflowContext,
   step: StepName,
   reason: string,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withLoadedState(context, (state) => {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withLoadedState(context, (state) => {
     const blocker = unfinishedJobBlocker("step-end", step, state);
     if (blocker !== null) return Effect.succeed(failText(blocker));
     return Effect.gen(function* () {
@@ -625,30 +621,28 @@ export function runDriverSkip(
       return Outcome.withValue(ended.value, Outcome.append(started, ended));
     });
   });
-}
+});
 
 /** Validate two canonical ISO timestamps and their ordering for a step. */
-export function validInterval(
+export const validInterval = Effect.fn("Results.validInterval")(function* (
   startedAt: string,
   completedAt: string,
-): Effect.Effect<Result.Result<void, string>> {
+): Effect.fn.Return<Result.Result<void, string>> {
   const started = isoToEpoch(startedAt);
   const completed = isoToEpoch(completedAt);
   if (Result.isFailure(started)) {
-    return Effect.succeed(Result.fail(`do-results: ${started.failure}`));
+    return Result.fail(`do-results: ${started.failure}`);
   }
   if (Result.isFailure(completed)) {
-    return Effect.succeed(Result.fail(`do-results: ${completed.failure}`));
+    return Result.fail(`do-results: ${completed.failure}`);
   }
   if (completed.success < started.success) {
-    return Effect.succeed(
-      Result.fail(
-        `do-results: completedAt '${completedAt}' precedes startedAt '${startedAt}'`,
-      ),
+    return Result.fail(
+      `do-results: completedAt '${completedAt}' precedes startedAt '${startedAt}'`,
     );
   }
-  return Effect.succeed(Result.succeed(undefined));
-}
+  return Result.succeed(undefined);
+});
 
 const booleanFields: string[] = [
   "review",

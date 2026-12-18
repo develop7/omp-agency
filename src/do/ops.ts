@@ -750,18 +750,12 @@ export const resolveWorkflowContext = Effect.fn("Ops.resolveWorkflowContext")(
       rootResult = Result.succeed(yield* Sys.cwd());
     } else {
       const workspace = workspaceDir;
-      rootResult = yield* Effect.catch(
-        Effect.map(
-          Sys.realpath(workspace),
-          (root): Result.Result<string, string> => Result.succeed(root),
-        ),
-        (error): Effect.Effect<Result.Result<string, string>> =>
-          Effect.succeed(
-            Result.fail(
-              `workflow: workspace directory '${workspace}' does not exist or is unreadable: ${errorText(error)}`,
-            ),
-          ),
-      );
+      const resolved = yield* Effect.result(Sys.realpath(workspace));
+      rootResult = Result.isFailure(resolved)
+        ? Result.fail(
+            `workflow: workspace directory '${workspace}' does not exist or is unreadable: ${errorText(resolved.failure)}`,
+          )
+        : Result.succeed(resolved.success);
     }
     if (Result.isFailure(rootResult)) return Result.fail(rootResult.failure);
     const root = rootResult.success;
@@ -854,11 +848,11 @@ export function allowsCorruptState(operation: DriverOp): boolean {
 }
 
 // Dispatch parsed result commands under one exclusive state transition.
-export function runResultsOp(
+export const runResultsOp = Effect.fn("Ops.runResultsOp")(function* (
   context: WorkflowContext,
   operation: ResultsOp,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Match.valueTags(operation, {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* Match.valueTags(operation, {
     ResultsInit: () => withStateMutation(context, Results.runInit(context)),
     ResultsStepStart: (op) =>
       withStateMutation(context, Results.runStepStart(context, op.name)),
@@ -883,14 +877,14 @@ export function runResultsOp(
     ResultsSet: (op) =>
       withStateMutation(context, Results.runSet(context, op.field, op.value)),
   });
-}
+});
 
 // Dispatch driver lifecycle commands; reporting does not mutate state.
-export function runDriverOp(
+export const runDriverOp = Effect.fn("Ops.runDriverOp")(function* (
   context: WorkflowContext,
   operation: DriverOp,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Match.valueTags(operation, {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* Match.valueTags(operation, {
     DriverInit: (op) =>
       withStateMutation(
         context,
@@ -941,14 +935,14 @@ export function runDriverOp(
         }),
       ),
   });
-}
+});
 
 // Delegate the ordered sync transaction under the same state transaction.
-export function runSyncOp(
+export const runSyncOp = Effect.fn("Ops.runSyncOp")(function* (
   context: WorkflowContext,
   operation: SyncOp,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return withStateMutation(
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* withStateMutation(
     context,
     SyncWorkflow.run(context, {
       noVcs: operation.noVcs,
@@ -956,7 +950,7 @@ export function runSyncOp(
       stack: operation.stack,
     }),
   );
-}
+});
 
 function withStateMutation(
   context: WorkflowContext,
@@ -971,20 +965,20 @@ function withStateMutation(
 }
 
 // Delegate done reporting and rendering.
-export function runDoneOp(
+export const runDoneOp = Effect.fn("Ops.runDoneOp")(function* (
   context: WorkflowContext,
   _operation: DoneOp,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return DoneReport.run(context);
-}
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* DoneReport.run(context);
+});
 
 // Forward the parsed Nickel request to the shared Node adapter.
-export function runNickelOp(
+export const runNickelOp = Effect.fn("Ops.runNickelOp")(function* (
   context: WorkflowContext,
   operation: NickelOp,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Match.valueTags(operation, {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* Match.valueTags(operation, {
     NickelCli: () => NickelRuntime.run(context, null),
     NickelCliSeed: (op) => NickelRuntime.run(context, wire(op.from)),
   });
-}
+});

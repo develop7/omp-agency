@@ -15,36 +15,34 @@ import type { StateStore } from "./state-store.js";
 import * as Sys from "./sys.js";
 
 /** Forward a workflow request to the Nickel bridge and return its outcome. */
-export function run(
+export const run = Effect.fn("NickelRuntime.run")(function* (
   context: WorkflowContext,
   seed: string | null,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Effect.gen(function* () {
-    const bundle = yield* Sys.bundleDir();
-    const loaded = yield* State.readState(context);
-    if (Result.isFailure(loaded)) {
-      return Outcome.failure(
-        1,
-        `nickel-cli: unable to read workflow state: ${loaded.failure}\n`,
-      );
-    }
-    if (Option.isNone(loaded.success)) {
-      return Outcome.failure(
-        1,
-        "nickel-cli: workflow state not found — run do-driver init first\n",
-      );
-    }
-    const request = Bridge.bridgeRequest(
-      context,
-      State.stringifyState(loaded.success.value),
-      seed,
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  const bundle = yield* Sys.bundleDir();
+  const loaded = yield* State.readState(context);
+  if (Result.isFailure(loaded)) {
+    return Outcome.failure(
+      1,
+      `nickel-cli: unable to read workflow state: ${loaded.failure}\n`,
     );
-    const result = yield* Sys.execInputAt(
-      context.stateDir,
-      "node",
-      [Bridge.bridgePath(bundle)],
-      request,
+  }
+  if (Option.isNone(loaded.success)) {
+    return Outcome.failure(
+      1,
+      "nickel-cli: workflow state not found — run do-driver init first\n",
     );
-    return Bridge.bridgeOutcome(result);
-  });
-}
+  }
+  const request = Bridge.bridgeRequest(
+    context,
+    State.stringifyState(loaded.success.value),
+    seed,
+  );
+  const result = yield* Sys.execInputAt(
+    context.stateDir,
+    "node",
+    [Bridge.bridgePath(bundle)],
+    request,
+  );
+  return Bridge.bridgeOutcome(result);
+});
