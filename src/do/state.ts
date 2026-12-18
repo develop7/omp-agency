@@ -1006,16 +1006,20 @@ export const readLegacyState = Effect.fn("State.readLegacyState")(function* (
   workspace: string,
 ): Effect.fn.Return<Result.Result<Option.Option<State>, string>> {
   const path = legacyStatePath(workspace);
-  return yield* Effect.match(Sys.readUtf8(path), {
-    onSuccess: (source): Result.Result<Option.Option<State>, string> => {
-      const parsed = parseState(source);
-      return Result.isFailure(parsed)
-        ? Result.fail(`state: cannot parse ${path}: ${parsed.failure}`)
-        : Result.succeed(Option.some(parsed.success));
-    },
-    onFailure: (error): Result.Result<Option.Option<State>, string> =>
-      Sys.isEnoent(error)
-        ? Result.succeed(Option.none())
-        : Result.fail(errorText(error)),
-  });
+  // Defects from the read capability or parse must not escape the migration path.
+  return yield* Effect.catchDefect(
+    Effect.match(Sys.readUtf8(path), {
+      onSuccess: (source): Result.Result<Option.Option<State>, string> => {
+        const parsed = parseState(source);
+        return Result.isFailure(parsed)
+          ? Result.fail(`state: cannot parse ${path}: ${parsed.failure}`)
+          : Result.succeed(Option.some(parsed.success));
+      },
+      onFailure: (error): Result.Result<Option.Option<State>, string> =>
+        Sys.isEnoent(error)
+          ? Result.succeed(Option.none())
+          : Result.fail(errorText(error)),
+    }),
+    (defect) => Effect.succeed(Result.fail(errorText(defect))),
+  );
 });
