@@ -1,4 +1,4 @@
-import { describe, test, expect, afterEach } from "vitest";
+import { describe, test, expect, afterEach, it } from "@effect/vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,8 +15,7 @@ import {
   WorkflowStatus,
   wire,
 } from "../../src/vocabularies.js";
-import type { StoreIdentity } from "../../src/do/context.js";
-import { StateStore, StateStoreLive } from "../../src/do/state-store.js";
+import { StateStoreLive } from "../../src/do/state-store.js";
 
 const tempDirs: string[] = [];
 
@@ -32,10 +31,6 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
-
-function runState<A>(effect: Effect.Effect<A, never, StateStore>): Promise<A> {
-  return Effect.runPromise(Effect.provide(effect, StateStoreLive));
-}
 
 function textOf(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -336,88 +331,92 @@ describe("state step history", () => {
 });
 
 describe("state storage", () => {
-  test("absent state reads as no snapshot", async () => {
-    const storageRoot = await makeTempDir("state-store-");
-    const cwd = await makeTempDir("worktree-");
-    const store = await runState(
-      State.resolveStore({
-        stateDir: cwd,
-        stateRoot: Option.some(storageRoot),
+  it.layer(StateStoreLive)((it) => {
+    it.effect("absent state reads as no snapshot", () =>
+      Effect.gen(function* () {
+        const storageRoot = yield* Effect.promise(() =>
+          makeTempDir("state-store-"),
+        );
+        const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+        const store = yield* State.resolveStore({
+          stateDir: cwd,
+          stateRoot: Option.some(storageRoot),
+        });
+        const absent = yield* State.readState({ store });
+        expect(absent).toEqual(Result.succeed(Option.none()));
       }),
     );
-    const absent = await runState(State.readState({ store }));
-    expect(absent).toEqual(Result.succeed(Option.none()));
-  });
 
-  test("round-trips through SQLite, rolls back failed transactions, isolates worktrees", async () => {
-    const storageRoot = await makeTempDir("state-store-");
-    const cwd = await makeTempDir("worktree-");
-    const otherWorkspace = await makeTempDir("other-worktree-");
-    const store = await runState(
-      State.resolveStore({
-        stateDir: cwd,
-        stateRoot: Option.some(storageRoot),
-      }),
-    );
-    const workspace = { store };
-
-    const original = successOf(
-      State.setField("task", "original", State.emptyState),
-    );
-    await runState(State.writeState(workspace, original));
-    const loaded = await runState(State.readState(workspace));
-    expect(
-      Result.isSuccess(loaded) && Option.isSome(loaded.success)
-        ? State.stringifyState(loaded.success.value)
-        : null,
-    ).toBe(State.stringifyState(original));
-
-    const tx = await runState(
-      State.withStateTransaction(
-        workspace,
+    it.effect(
+      "round-trips through SQLite, rolls back failed transactions, isolates worktrees",
+      () =>
         Effect.gen(function* () {
-          const changed = yield* Effect.sync(() =>
-            State.setField("task", "discarded", original),
+          const storageRoot = yield* Effect.promise(() =>
+            makeTempDir("state-store-"),
           );
-          if (Result.isFailure(changed)) {
-            throw new Error(changed.failure);
-          }
-          yield* State.writeState(workspace, changed.success);
-          yield* Effect.sync(() => {
-            throw new Error("rollback");
+          const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+          const otherWorkspace = yield* Effect.promise(() =>
+            makeTempDir("other-worktree-"),
+          );
+          const store = yield* State.resolveStore({
+            stateDir: cwd,
+            stateRoot: Option.some(storageRoot),
           });
-          return undefined;
+          const workspace = { store };
+
+          const original = successOf(
+            State.setField("task", "original", State.emptyState),
+          );
+          yield* State.writeState(workspace, original);
+          const loaded = yield* State.readState(workspace);
+          expect(
+            Result.isSuccess(loaded) && Option.isSome(loaded.success)
+              ? State.stringifyState(loaded.success.value)
+              : null,
+          ).toBe(State.stringifyState(original));
+
+          const tx = yield* State.withStateTransaction(
+            workspace,
+            Effect.gen(function* () {
+              const changed = yield* Effect.sync(() =>
+                State.setField("task", "discarded", original),
+              );
+              if (Result.isFailure(changed)) {
+                throw new Error(changed.failure);
+              }
+              yield* State.writeState(workspace, changed.success);
+              yield* Effect.sync(() => {
+                throw new Error("rollback");
+              });
+              return undefined;
+            }),
+          );
+          expect(Result.isFailure(tx)).toBe(true);
+
+          const unchanged = yield* State.readState(workspace);
+          expect(
+            Result.isSuccess(unchanged) && Option.isSome(unchanged.success)
+              ? State.stringifyState(unchanged.success.value)
+              : null,
+          ).toBe(State.stringifyState(original));
+
+          const otherStore = yield* State.resolveStore({
+            stateDir: otherWorkspace,
+            stateRoot: Option.some(storageRoot),
+          });
+          yield* State.writeState(
+            { store: otherStore },
+            State.initState("2026-01-01T00:00:00Z"),
+          );
+          const firstAfterOther = yield* State.readState(workspace);
+          expect(
+            Result.isSuccess(firstAfterOther) &&
+              Option.isSome(firstAfterOther.success)
+              ? State.stringifyState(firstAfterOther.success.value)
+              : null,
+          ).toBe(State.stringifyState(original));
         }),
-      ),
     );
-    expect(Result.isFailure(tx)).toBe(true);
-
-    const unchanged = await runState(State.readState(workspace));
-    expect(
-      Result.isSuccess(unchanged) && Option.isSome(unchanged.success)
-        ? State.stringifyState(unchanged.success.value)
-        : null,
-    ).toBe(State.stringifyState(original));
-
-    const otherStore = await runState(
-      State.resolveStore({
-        stateDir: otherWorkspace,
-        stateRoot: Option.some(storageRoot),
-      }),
-    );
-    await runState(
-      State.writeState(
-        { store: otherStore },
-        State.initState("2026-01-01T00:00:00Z"),
-      ),
-    );
-    const firstAfterOther = await runState(State.readState(workspace));
-    expect(
-      Result.isSuccess(firstAfterOther) &&
-        Option.isSome(firstAfterOther.success)
-        ? State.stringifyState(firstAfterOther.success.value)
-        : null,
-    ).toBe(State.stringifyState(original));
   });
 });
 

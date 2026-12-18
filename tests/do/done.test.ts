@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -21,18 +21,16 @@ function step(
 function renderWithTotal(
   state: State.State,
   totalDuration: number,
-): Promise<string> {
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const summary = yield* DoneSummary.compute(state);
-      if (Result.isFailure(summary)) return `done: ${summary.failure}\n`;
-      const overridden = { ...summary.success, totalSeconds: totalDuration };
-      return (
-        DoneSummary.renderMarkdown(overridden) +
-        DoneSummary.renderFacts(overridden)
-      );
-    }),
-  );
+): Effect.Effect<string> {
+  return Effect.gen(function* () {
+    const summary = yield* DoneSummary.compute(state);
+    if (Result.isFailure(summary)) return `done: ${summary.failure}\n`;
+    const overridden = { ...summary.success, totalSeconds: totalDuration };
+    return (
+      DoneSummary.renderMarkdown(overridden) +
+      DoneSummary.renderFacts(overridden)
+    );
+  });
 }
 
 describe("done", () => {
@@ -72,50 +70,59 @@ describe("done", () => {
     ],
   };
 
-  test("render markdown and facts", async () => {
-    const rendered = await renderWithTotal(state, 20);
-    expect(rendered).toContain("| Step | Status | Duration | Verification |");
-    expect(rendered).toContain("| check | ✓ | **12s** | all \\| good |");
-    expect(rendered).toContain("totalSeconds=20");
-  });
+  it.effect("render markdown and facts", () =>
+    Effect.gen(function* () {
+      const rendered = yield* renderWithTotal(state, 20);
+      expect(rendered).toContain("| Step | Status | Duration | Verification |");
+      expect(rendered).toContain("| check | ✓ | **12s** | all \\| good |");
+      expect(rendered).toContain("totalSeconds=20");
+    }),
+  );
 
-  test("malformed timestamp is reported", async () => {
-    const badState: State.State = {
-      ...state,
-      steps: state.steps.map((item) => ({
-        ...item,
-        startedAt: "not-a-date",
-      })),
-    };
-    const badSummary = await Effect.runPromise(DoneSummary.compute(badState));
-    expect(Result.isFailure(badSummary)).toBe(true);
-    if (Result.isFailure(badSummary)) {
-      expect(badSummary.failure).toContain("not-a-date");
-    }
-  });
-
-  test("inverted timestamps are rejected before recording", async () => {
-    const inverted = await Effect.runPromise(
-      Results.validInterval("2024-01-01T00:00:01Z", "2024-01-01T00:00:00Z"),
-    );
-    expect(Result.isFailure(inverted)).toBe(true);
-    if (Result.isFailure(inverted)) {
-      expect(inverted.failure).toContain("precedes");
-    }
-  });
-
-  test("pending step has an in-progress row and is named in facts", async () => {
-    const pendingRendered = await renderWithTotal(
-      {
+  it.effect("malformed timestamp is reported", () =>
+    Effect.gen(function* () {
+      const badState: State.State = {
         ...state,
-        pendingStep: Option.some({
-          name: StepName.ci(),
-          startedAt: "2024-01-01T00:00:20Z",
-        }),
-      },
-      20,
-    );
-    expect(pendingRendered).toContain("| ci | ⋯ |");
-    expect(pendingRendered).toContain("pendingStep=ci");
-  });
+        steps: state.steps.map((item) => ({
+          ...item,
+          startedAt: "not-a-date",
+        })),
+      };
+      const badSummary = yield* DoneSummary.compute(badState);
+      expect(Result.isFailure(badSummary)).toBe(true);
+      if (Result.isFailure(badSummary)) {
+        expect(badSummary.failure).toContain("not-a-date");
+      }
+    }),
+  );
+
+  it.effect("inverted timestamps are rejected before recording", () =>
+    Effect.gen(function* () {
+      const inverted = yield* Results.validInterval(
+        "2024-01-01T00:00:01Z",
+        "2024-01-01T00:00:00Z",
+      );
+      expect(Result.isFailure(inverted)).toBe(true);
+      if (Result.isFailure(inverted)) {
+        expect(inverted.failure).toContain("precedes");
+      }
+    }),
+  );
+
+  it.effect("pending step has an in-progress row and is named in facts", () =>
+    Effect.gen(function* () {
+      const pendingRendered = yield* renderWithTotal(
+        {
+          ...state,
+          pendingStep: Option.some({
+            name: StepName.ci(),
+            startedAt: "2024-01-01T00:00:20Z",
+          }),
+        },
+        20,
+      );
+      expect(pendingRendered).toContain("| ci | ⋯ |");
+      expect(pendingRendered).toContain("pendingStep=ci");
+    }),
+  );
 });

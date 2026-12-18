@@ -20,13 +20,19 @@ export const isDir = (path: string): Effect.Effect<boolean> =>
     }
   });
 
-/** Read a UTF-8 file synchronously. */
-export const readUtf8 = (path: string): Effect.Effect<string> =>
-  Effect.sync(() => readFileSync(path, "utf8"));
+/** Read a UTF-8 file synchronously, mapping read errors to the error channel. */
+export const readUtf8 = (path: string): Effect.Effect<string, unknown> =>
+  Effect.try({
+    try: () => readFileSync(path, "utf8"),
+    catch: (error) => error,
+  });
 
-/** Canonical native resolution: the store identity depends on it. */
-export const realpath = (path: string): Effect.Effect<string> =>
-  Effect.sync(() => realpathSync.native(path));
+/** Canonical native resolution, mapping resolution errors to the error channel. */
+export const realpath = (path: string): Effect.Effect<string, unknown> =>
+  Effect.try({
+    try: () => realpathSync.native(path),
+    catch: (error) => error,
+  });
 
 /** Read an environment variable, returning an empty string when unset. */
 export const getEnv = (key: string): Effect.Effect<string> =>

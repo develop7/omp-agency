@@ -54,13 +54,15 @@ export function dispatch(
 }
 
 export async function main(): Promise<void> {
-  const args = await Effect.runPromise(Sys.argv());
-  const code = await Effect.runPromise(
-    Effect.provide(dispatch(args), StateStoreLive),
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const args = yield* Sys.argv();
+      const code = yield* Effect.provide(dispatch(args), StateStoreLive);
+      if (code !== 0) {
+        yield* Sys.exit(code);
+      }
+    }),
   );
-  if (code !== 0) {
-    await Effect.runPromise(Sys.exit(code));
-  }
 }
 
 if (import.meta.main) {

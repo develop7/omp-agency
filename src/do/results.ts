@@ -16,11 +16,13 @@ import * as State from "./state.js";
 import type { StateStore } from "./state-store.js";
 import * as Vcs from "./vcs.js";
 import {
+  ActiveStatus,
   EntryPoint,
   ForgeKind,
   JobOutcome,
   StepName,
   StepStatus,
+  VcsKind,
   WorkflowStatus,
   wire,
 } from "../vocabularies.js";
@@ -116,10 +118,9 @@ function unfinishedJobBlocker(
   // `done`-owned ones — the same predicate `DoneSummary.run` uses. Any other
   // step blocks only on the jobs it owns.
   const open = State.unfinishedJobs(state);
-  const blocking =
-    stepName._tag === "done"
-      ? open
-      : open.filter((job) => job.step._tag === stepName._tag);
+  const blocking = StepName.$is("done")(stepName)
+    ? open
+    : open.filter((job) => job.step._tag === stepName._tag);
   if (blocking.length === 0) return null;
   return (
     `do-results: unfinished job(s) block ${operation} for '${wire(stepName)}': ` +
@@ -136,7 +137,7 @@ function skippedReasonGuard(
   status: StepStatus,
   reason: Option.Option<string>,
 ): string | null {
-  return status._tag === "skipped" && Option.isNone(reason)
+  return StepStatus.$is("skipped")(status) && Option.isNone(reason)
     ? "do-results: reason required for skipped status — record why the step did not run"
     : null;
 }
@@ -515,9 +516,10 @@ export function runDriverInit(
       ...State.initState(timestamp),
       jobs: carriedJobs,
     };
-    const vcsDetected = context.vcs._tag !== "unknown";
+    const vcsDetected = !VcsKind.$is("unknown")(context.vcs);
     const isDefaultEntry =
-      Option.isNone(options.from) || options.from.value._tag === "default";
+      Option.isNone(options.from) ||
+      EntryPoint.$is("default")(options.from.value);
     // A prior base is inherited only when it names a ref. Absent, empty, or
     // non-string values (hand-corrupted state) stay unset deliberately: the
     // run proceeds and the missing-base diagnostic names the remedy rather
@@ -529,62 +531,51 @@ export function runDriverInit(
           : Option.none(),
       ),
     );
-    const initialized = ((): Result.Result<State.State, string> => {
-      const withNoVcs = State.setField("noVcs", options.noVcs, base);
-      if (Result.isFailure(withNoVcs)) return withNoVcs;
-      const withReview = State.setField(
+    const initialized = Result.gen(function* () {
+      const withNoVcs = yield* State.setField("noVcs", options.noVcs, base);
+      const withReview = yield* State.setField(
         "review",
         options.review,
-        withNoVcs.success,
+        withNoVcs,
       );
-      if (Result.isFailure(withReview)) return withReview;
-      const withMinimal = State.setField(
+      const withMinimal = yield* State.setField(
         "minimal",
         options.minimal,
-        withReview.success,
+        withReview,
       );
-      if (Result.isFailure(withMinimal)) return withMinimal;
       const withVcs = !vcsDetected
         ? withMinimal
-        : State.setField("vcs", Vcs.vcsName(context.vcs), withMinimal.success);
-      if (Result.isFailure(withVcs)) return withVcs;
-      const withForge = State.setField(
+        : yield* State.setField("vcs", Vcs.vcsName(context.vcs), withMinimal);
+      const withForge = yield* State.setField(
         "forge",
         Forge.forgeName(context.forge),
-        withVcs.success,
+        withVcs,
       );
-      if (Result.isFailure(withForge)) return withForge;
-      const withCapabilities = putCapabilities(
-        context.forge,
-        withForge.success,
-      );
-      if (Result.isFailure(withCapabilities)) return withCapabilities;
-      let withBase: Result.Result<State.State, string> = withCapabilities;
+      const withCapabilities = yield* putCapabilities(context.forge, withForge);
+      let withBase = withCapabilities;
       if (!options.noVcs && vcsDetected && !isDefaultEntry) {
         if (
           Option.isSome(priorBase) &&
           priorBase.value !== State.noVcsBaseValue
         ) {
-          withBase = State.setField(
+          withBase = yield* State.setField(
             "base",
             priorBase.value,
-            withCapabilities.success,
+            withCapabilities,
           );
-          if (Result.isFailure(withBase)) return withBase;
         }
       }
-      let withFrom: Result.Result<State.State, string> = withBase;
+      let withFrom = withBase;
       if (Option.isSome(options.from)) {
-        withFrom = State.setField(
+        withFrom = yield* State.setField(
           "from",
           wire(options.from.value),
-          withBase.success,
+          withBase,
         );
-        if (Result.isFailure(withFrom)) return withFrom;
       }
       if (options.task === "") return withFrom;
-      return State.setField("task", options.task, withFrom.success);
-    })();
+      return yield* State.setField("task", options.task, withFrom);
+    });
     if (Result.isFailure(initialized)) return failText(initialized.failure);
     const final = initialized.success;
     yield* State.writeState(context, final);
@@ -678,7 +669,7 @@ export function jsonValueFor(
 ): Result.Result<unknown, string> {
   if (field === "steps" || field === "pendingStep") {
     try {
-      return Result.succeed(JSON.parse(value) as unknown);
+      return Result.succeed(JSON.parse(value));
     } catch (error) {
       return Result.fail(errorText(error));
     }
@@ -696,54 +687,51 @@ export function putCapabilities(
   forge: ForgeKind,
   state: State.State,
 ): Result.Result<State.State, string> {
-  const withCreate = State.setField(
-    "supportsPrCreate",
-    Forge.supports(forge, "pr-create"),
-    state,
-  );
-  if (Result.isFailure(withCreate)) return withCreate;
-  const withComment = State.setField(
-    "supportsPrComment",
-    Forge.supports(forge, "pr-comment"),
-    withCreate.success,
-  );
-  if (Result.isFailure(withComment)) return withComment;
-  const withIssue = State.setField(
-    "supportsIssueView",
-    Forge.supports(forge, "issue-view"),
-    withComment.success,
-  );
-  if (Result.isFailure(withIssue)) return withIssue;
-  return State.setField(
-    "supportsPrChecks",
-    Forge.supports(forge, "pr-checks"),
-    withIssue.success,
-  );
+  return Result.gen(function* () {
+    const withCreate = yield* State.setField(
+      "supportsPrCreate",
+      Forge.supports(forge, "pr-create"),
+      state,
+    );
+    const withComment = yield* State.setField(
+      "supportsPrComment",
+      Forge.supports(forge, "pr-comment"),
+      withCreate,
+    );
+    const withIssue = yield* State.setField(
+      "supportsIssueView",
+      Forge.supports(forge, "issue-view"),
+      withComment,
+    );
+    return yield* State.setField(
+      "supportsPrChecks",
+      Forge.supports(forge, "pr-checks"),
+      withIssue,
+    );
+  });
 }
 
 /** Read the current workflow state, mapping missing or corrupt state to errors. */
-export function loadState(
+export const loadState = Effect.fn("Results.loadState")(function* (
   context: WorkflowContext,
-): Effect.Effect<Result.Result<State.State, string>, never, StateStore> {
-  return Effect.gen(function* () {
-    const result = yield* State.readState(context);
-    if (Result.isFailure(result)) {
-      return Result.fail(
-        Context.stateCorruptError(
-          "do-results",
-          result.failure,
-          "restore it or run do-results init --restart",
-        ),
-      );
-    }
-    if (Option.isNone(result.success)) {
-      return Result.fail(
-        "do-results: workflow state not found — run do-results init first",
-      );
-    }
-    return Result.succeed(result.success.value);
-  });
-}
+): Effect.fn.Return<Result.Result<State.State, string>, never, StateStore> {
+  const result = yield* State.readState(context);
+  if (Result.isFailure(result)) {
+    return Result.fail(
+      Context.stateCorruptError(
+        "do-results",
+        result.failure,
+        "restore it or run do-results init --restart",
+      ),
+    );
+  }
+  if (Option.isNone(result.success)) {
+    return Result.fail(
+      "do-results: workflow state not found — run do-results init first",
+    );
+  }
+  return Result.succeed(result.success.value);
+});
 
 // The `"now"` sentinel resolves to the current driver time; any other value is
 // an explicit timestamp passed through verbatim.
@@ -758,9 +746,9 @@ function terminalize(
   status: StepStatus,
   state: State.State,
 ): State.State {
-  if (name._tag !== "done") return state;
+  if (!StepName.$is("done")(name)) return state;
   return State.finishWorkflow(
-    status._tag === "failed"
+    StepStatus.$is("failed")(status)
       ? WorkflowStatus.failed()
       : WorkflowStatus.completed(),
     state,
@@ -768,7 +756,10 @@ function terminalize(
 }
 
 function isActiveRun(state: State.State): boolean {
-  return state.active._tag === "working" || state.active._tag === "waiting";
+  return (
+    ActiveStatus.$is("working")(state.active) ||
+    ActiveStatus.$is("waiting")(state.active)
+  );
 }
 
 function objectValue(fields: [string, unknown][]): unknown {

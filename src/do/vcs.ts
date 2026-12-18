@@ -6,7 +6,12 @@ import { Data, Effect } from "effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { VcsKind, parseVcsKind, wire } from "../vocabularies.js";
+import {
+  VcsKind,
+  WorkflowStatus,
+  parseVcsKind,
+  wire,
+} from "../vocabularies.js";
 import * as Args from "./args.js";
 import * as Binaries from "./binaries.js";
 import type { WorkflowContext } from "./context.js";
@@ -281,11 +286,11 @@ function nonEmptyHead(values: string[]): string | null {
 }
 
 // Run one VCS operation against one resolved workflow context.
-export function runVcsOp(
+export const runVcsOp = Effect.fn("Vcs.runVcsOp")(function* (
   context: WorkflowContext,
   operation: VcsOp,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Match.valueTags(operation, {
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  return yield* Match.valueTags(operation, {
     Detect: () =>
       Effect.succeed(
         Outcome.withValue(
@@ -316,7 +321,7 @@ export function runVcsOp(
     RefreshDefaultBranch: () => refreshDefaultBranchValue(context),
     FastForwardIfSafe: () => fastForwardIfSafe(context),
   });
-}
+});
 
 // Fetch only the selected workflow remote. Origin is preferred; a lone
 // non-origin remote is accepted, while an ambiguous remote set is rejected.
@@ -479,7 +484,7 @@ function resolveBase(
         "        No base or selector can be inferred here.",
       ]);
     }
-    if (state.value.status._tag !== "running") {
+    if (!WorkflowStatus.$is("running")(state.value.status)) {
       return failureLines([
         "vcs-op: base is not set and this workflow run is not running.",
         "        Choose or resume a run before syncing; no base or run is inferred or written by vcs-op.",

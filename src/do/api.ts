@@ -10,7 +10,8 @@ import * as Context from "./context.js";
 import * as Forge from "./forge.js";
 import * as Ops from "./ops.js";
 import * as Outcome from "./outcome.js";
-import { StateStore, stateStoreImpl } from "./state-store.js";
+import type { StateStore } from "./state-store.js";
+import { StateStoreLive } from "./state-store.js";
 import * as Vcs from "./vcs.js";
 
 /** One model-facing tool invocation: tool name, raw args, and output mode. */
@@ -299,9 +300,7 @@ export async function runTool(request: ApiRequest): Promise<ToolResult> {
         );
     }
   })();
-  return Effect.runPromise(
-    Effect.provideService(effect, StateStore, stateStoreImpl),
-  );
+  return Effect.runPromise(Effect.provide(effect, StateStoreLive));
 }
 
 function dispatchWith<A>(
