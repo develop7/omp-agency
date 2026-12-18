@@ -100,7 +100,9 @@ function unknownOperation(name: string): string {
 
 /** Whether the detected forge supports the named PR/issue operation. */
 export function supports(forge: ForgeKind, operation: string): boolean {
-  return forge._tag === "github" ? operationNames.includes(operation) : false;
+  return ForgeKind.$is("github")(forge)
+    ? operationNames.includes(operation)
+    : false;
 }
 
 // Resolve forge from already-read overrides, state, and remote lookup.
@@ -119,11 +121,11 @@ export function detectForge(
 
 // Execute one forge operation against a resolved context. gh output is
 // captured for tool adapters and inherited for the CLI adapter.
-export function runForgeOp(
+export const runForgeOp = Effect.fn("Forge.runForgeOp")(function* (
   context: WorkflowContext,
   operation: ForgeOp,
-): Effect.Effect<Outcome.OpOutcome> {
-  return Match.valueTags(operation, {
+): Effect.fn.Return<Outcome.OpOutcome> {
+  return yield* Match.valueTags(operation, {
     Detect: () =>
       Effect.succeed(
         Outcome.withValue(
@@ -146,7 +148,7 @@ export function runForgeOp(
       dispatch(context, "issue-view", "issue", "view", op.args),
     PrChecks: (op) => dispatch(context, "pr-checks", "pr", "checks", op.args),
   });
-}
+});
 
 function dispatch(
   ctx: WorkflowContext,
@@ -155,7 +157,7 @@ function dispatch(
   subcommand: string,
   args: string[],
 ): Effect.Effect<Outcome.OpOutcome> {
-  if (ctx.forge._tag !== "github") {
+  if (!ForgeKind.$is("github")(ctx.forge)) {
     return Effect.succeed(
       Outcome.failure(
         1,

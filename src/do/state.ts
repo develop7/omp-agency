@@ -213,18 +213,6 @@ function optionalString(
   return Result.succeed(Option.getOrElse(value.success, () => fallback));
 }
 
-/** Order-preserving first-failure traversal (the codec's Either-traverse). */
-function sequence<A>(
-  results: Result.Result<A, string>[],
-): Result.Result<A[], string> {
-  const values: A[] = [];
-  for (const result of results) {
-    if (Result.isFailure(result)) return Result.fail(result.failure);
-    values.push(result.success);
-  }
-  return Result.succeed(values);
-}
-
 function firstDuplicate(values: string[]): Option.Option<string> {
   const seen = new Set<string>();
   for (const value of values) {
@@ -262,7 +250,7 @@ export function validStep(step: Step): Result.Result<Step, string> {
       ? Result.fail(`state: invalid step status '${String(step.status)}'`)
       : stepStatusCodec.valid(statusTag);
   if (Result.isFailure(status)) return Result.fail(status.failure);
-  return status.success._tag === "skipped" && Option.isNone(step.reason)
+  return StepStatus.$is("skipped")(status.success) && Option.isNone(step.reason)
     ? Result.fail(
         `state: step '${name.success._tag}' is skipped but has no reason — record why it did not run`,
       )
@@ -505,7 +493,7 @@ export function parseState(source: string): Result.Result<State, string> {
       return Result.fail("state: field 'steps' must be an array");
     const bounded = boundedStepValues(values.value);
     if (Result.isFailure(bounded)) return Result.fail(bounded.failure);
-    const parsed = sequence(bounded.success.map(parseStep));
+    const parsed = Result.all(bounded.success.map(parseStep));
     if (Result.isFailure(parsed)) return Result.fail(parsed.failure);
     steps = parsed.success;
   }
@@ -524,7 +512,7 @@ export function parseState(source: string): Result.Result<State, string> {
       return Result.fail("state: field 'jobs' must be an array");
     const bounded = boundedJobValues(values.value);
     if (Result.isFailure(bounded)) return Result.fail(bounded.failure);
-    const parsed = sequence(bounded.success.map(parseJob));
+    const parsed = Result.all(bounded.success.map(parseJob));
     if (Result.isFailure(parsed)) return Result.fail(parsed.failure);
     const unique = validateUnfinishedIds(parsed.success);
     if (Result.isFailure(unique)) return Result.fail(unique.failure);
@@ -598,8 +586,10 @@ export function encodeState(state: State): Json {
   if (Option.isSome(state.pendingStep))
     encoded["pendingStep"] = pendingJson(state.pendingStep.value);
   if (state.jobs.length > 0) encoded["jobs"] = state.jobs.map(jobJson);
-  for (const key of [...state.extras.keys()].sort())
-    encoded[key] = state.extras.get(key) as Json;
+  const extras = [...state.extras.entries()].sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  for (const [key, value] of extras) encoded[key] = value;
   return encoded;
 }
 
@@ -693,7 +683,7 @@ export function setField(
       if (Result.isFailure(text)) return Result.fail(text.failure);
       const active = activeStatusCodec.valid(text.success);
       if (Result.isFailure(active)) return Result.fail(active.failure);
-      if (active.success._tag === "idle") {
+      if (ActiveStatus.$is("idle")(active.success)) {
         const claim = completionClaim(key, text.success, state);
         if (Result.isFailure(claim)) return Result.fail(claim.failure);
       }
@@ -704,7 +694,7 @@ export function setField(
       if (Result.isFailure(text)) return Result.fail(text.failure);
       const status = workflowStatusCodec.valid(text.success);
       if (Result.isFailure(status)) return Result.fail(status.failure);
-      if (status.success._tag === "completed") {
+      if (WorkflowStatus.$is("completed")(status.success)) {
         const claim = completionClaim(key, text.success, state);
         if (Result.isFailure(claim)) return Result.fail(claim.failure);
       }
@@ -716,7 +706,7 @@ export function setField(
         return Result.fail("state: field 'steps' must be an array");
       const bounded = boundedStepValues(values.value);
       if (Result.isFailure(bounded)) return Result.fail(bounded.failure);
-      const steps = sequence(bounded.success.map(parseStep));
+      const steps = Result.all(bounded.success.map(parseStep));
       if (Result.isFailure(steps)) return Result.fail(steps.failure);
       return Result.succeed({ ...state, steps: steps.success });
     }
@@ -886,7 +876,7 @@ export function resolveJob(
   const index = state.jobs.findIndex((job) => unfinishedJobWithId(jobId, job));
   if (index < 0) return Result.fail(`state: no unfinished job '${jobId}'`);
   if (
-    outcome._tag !== "completed" &&
+    !JobOutcome.$is("completed")(outcome) &&
     (Option.isNone(verification) || verification.value === "")
   )
     return Result.fail(
@@ -927,51 +917,53 @@ type Workspace = { stateDir: string; stateRoot: Option.Option<string> };
 type Stored = { store: StoreIdentity };
 
 /** Resolve the external database path and canonical worktree identity once. */
-export function resolveStore(
+export const resolveStore = Effect.fn("State.resolveStore")(function* (
   workspace: Workspace,
-): Effect.Effect<StoreIdentity, never, StateStore> {
-  return Effect.map(Effect.service(StateStore), (store) =>
-    store.resolve(Option.getOrNull(workspace.stateRoot), workspace.stateDir),
+): Effect.fn.Return<StoreIdentity, never, StateStore> {
+  const store = yield* StateStore;
+  return store.resolve(
+    Option.getOrNull(workspace.stateRoot),
+    workspace.stateDir,
   );
-}
+});
 
 /** Read the one current snapshot without creating a database or schema. */
-export function readState(
+export const readState = Effect.fn("State.readState")(function* (
   ctx: Stored,
-): Effect.Effect<
+): Effect.fn.Return<
   Result.Result<Option.Option<State>, string>,
   never,
   StateStore
 > {
-  return Effect.flatMap(Effect.service(StateStore), (store) =>
-    Effect.sync((): Result.Result<Option.Option<State>, string> => {
-      try {
-        const source = store.read(ctx.store);
-        if (source === null) return Result.succeed(Option.none());
-        const parsed = parseState(source);
-        return Result.isFailure(parsed)
-          ? Result.fail(
-              `state: cannot parse ${ctx.store.dbPath}: ${parsed.failure}`,
-            )
-          : Result.succeed(Option.some(parsed.success));
-      } catch (error) {
-        return Result.fail(errorText(error));
-      }
-    }),
-  );
-}
+  const store = yield* StateStore;
+  return yield* Effect.sync((): Result.Result<Option.Option<State>, string> => {
+    try {
+      const source = store.read(ctx.store);
+      if (source === null) return Result.succeed(Option.none());
+      const parsed = parseState(source);
+      return Result.isFailure(parsed)
+        ? Result.fail(
+            `state: cannot parse ${ctx.store.dbPath}: ${parsed.failure}`,
+          )
+        : Result.succeed(Option.some(parsed.success));
+    } catch (error) {
+      return Result.fail(errorText(error));
+    }
+  });
+});
 
 /**
  * Run `action` inside one SQLite immediate transaction. Reads and writes in
  * `action` reuse its connection. A thrown action rolls back; an ordinary
  * result, including a failure Result, commits.
  */
-export function withStateTransaction<A>(
-  ctx: Stored,
-  action: Effect.Effect<A, never, StateStore>,
-): Effect.Effect<Result.Result<A, string>, never, StateStore> {
-  return Effect.flatMap(Effect.service(StateStore), (store) =>
-    Effect.sync((): Result.Result<A, string> => {
+export const withStateTransaction = Effect.fn("State.withStateTransaction")(
+  function* <A>(
+    ctx: Stored,
+    action: Effect.Effect<A, never, StateStore>,
+  ): Effect.fn.Return<Result.Result<A, string>, never, StateStore> {
+    const store = yield* StateStore;
+    return yield* Effect.sync((): Result.Result<A, string> => {
       try {
         return Result.succeed(
           store.withTransaction(ctx.store, (tx) =>
@@ -981,21 +973,20 @@ export function withStateTransaction<A>(
       } catch (error) {
         return Result.fail(errorText(error));
       }
-    }),
-  );
-}
+    });
+  },
+);
 
 /** Persist the state snapshot through the state store seam. */
-export function writeState(
+export const writeState = Effect.fn("State.writeState")(function* (
   ctx: Stored,
   state: State,
-): Effect.Effect<void, never, StateStore> {
-  return Effect.flatMap(Effect.service(StateStore), (store) =>
-    Effect.sync(() => {
-      store.write(ctx.store, stringifyState(state));
-    }),
-  );
-}
+): Effect.fn.Return<void, never, StateStore> {
+  const store = yield* StateStore;
+  yield* Effect.sync(() => {
+    store.write(ctx.store, stringifyState(state));
+  });
+});
 
 /** Return the external database path for diagnostics and migration output. */
 export function storePath(ctx: Stored): string {
@@ -1007,6 +998,13 @@ export function legacyStatePath(workspace: string): string {
   return `${workspace}/.do-results.json`;
 }
 
+function errnoCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error))
+    return undefined;
+  const code = error.code;
+  return typeof code === "string" ? code : undefined;
+}
+
 /**
  * Read the legacy working-tree document only for explicit migration. ENOENT
  * means absent; other read and parse failures remain visible.
@@ -1015,7 +1013,7 @@ export function readLegacyState(
   workspace: string,
 ): Effect.Effect<Result.Result<Option.Option<State>, string>> {
   const path = legacyStatePath(workspace);
-  return Effect.catchDefect(
+  return Effect.catch(
     Effect.map(
       Sys.readUtf8(path),
       (source): Result.Result<Option.Option<State>, string> => {
@@ -1027,7 +1025,7 @@ export function readLegacyState(
     ),
     (error) =>
       Effect.succeed(
-        (error as NodeJS.ErrnoException).code === "ENOENT"
+        errnoCode(error) === "ENOENT"
           ? Result.succeed(Option.none())
           : Result.fail(errorText(error)),
       ),

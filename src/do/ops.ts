@@ -373,7 +373,7 @@ function parseDriverInit(args: string[]): Result.Result<DriverOp, ParseError> {
       if (
         state.review &&
         Option.isSome(state.from) &&
-        state.from.value._tag !== "default"
+        !EntryPoint.$is("default")(state.from.value)
       ) {
         const fromText = wire(state.from.value);
         return Result.fail(
@@ -734,27 +734,31 @@ function parseError(code: number, message: string): ParseError {
 
 // Resolve execution context. Only a parsed restarting driver init may discard
 // unreadable persisted state; all other operations fail before dispatch.
-export function resolveWorkflowContext(
-  captureOutput: boolean,
-  allowCorruptState: boolean,
-  stateRoot: string | null,
-  workspaceDir: string | null,
-): Effect.Effect<Result.Result<WorkflowContext, string>, never, StateStore> {
-  return Effect.gen(function* () {
+export const resolveWorkflowContext = Effect.fn("Ops.resolveWorkflowContext")(
+  function* (
+    captureOutput: boolean,
+    allowCorruptState: boolean,
+    stateRoot: string | null,
+    workspaceDir: string | null,
+  ): Effect.fn.Return<
+    Result.Result<WorkflowContext, string>,
+    never,
+    StateStore
+  > {
     let rootResult: Result.Result<string, string>;
     if (workspaceDir === null) {
       rootResult = Result.succeed(yield* Sys.cwd());
     } else {
       const workspace = workspaceDir;
-      rootResult = yield* Effect.catchDefect(
+      rootResult = yield* Effect.catch(
         Effect.map(
           Sys.realpath(workspace),
           (root): Result.Result<string, string> => Result.succeed(root),
         ),
-        (defect): Effect.Effect<Result.Result<string, string>> =>
+        (error): Effect.Effect<Result.Result<string, string>> =>
           Effect.succeed(
             Result.fail(
-              `workflow: workspace directory '${workspace}' does not exist or is unreadable: ${errorText(defect)}`,
+              `workflow: workspace directory '${workspace}' does not exist or is unreadable: ${errorText(error)}`,
             ),
           ),
       );
@@ -812,13 +816,13 @@ export function resolveWorkflowContext(
     const remote = yield* Vcs.remoteUrlValue(partial);
     const forge = Forge.detectForge(forgeOverride, stateForge, remote);
     return Result.succeed({ ...partial, forge });
-  });
-}
+  },
+);
 
 // Resolve the execution context and run one parsed operation against it.
 // Adapters encode resolution failures and operation outcomes into their own
 // result shape.
-export function runResolved<A>(
+export const runResolved = Effect.fn("Ops.runResolved")(function* <A>(
   captureOutput: boolean,
   allowCorruptState: boolean,
   stateRoot: string | null,
@@ -828,19 +832,21 @@ export function runResolved<A>(
     operation: A,
   ) => Effect.Effect<Outcome.OpOutcome, never, StateStore>,
   operation: A,
-): Effect.Effect<Result.Result<Outcome.OpOutcome, string>, never, StateStore> {
-  return Effect.gen(function* () {
-    const resolved = yield* resolveWorkflowContext(
-      captureOutput,
-      allowCorruptState,
-      stateRoot,
-      workspaceDir,
-    );
-    if (Result.isFailure(resolved)) return Result.fail(resolved.failure);
-    const outcome = yield* runner(resolved.success, operation);
-    return Result.succeed(outcome);
-  });
-}
+): Effect.fn.Return<
+  Result.Result<Outcome.OpOutcome, string>,
+  never,
+  StateStore
+> {
+  const resolved = yield* resolveWorkflowContext(
+    captureOutput,
+    allowCorruptState,
+    stateRoot,
+    workspaceDir,
+  );
+  if (Result.isFailure(resolved)) return Result.fail(resolved.failure);
+  const outcome = yield* runner(resolved.success, operation);
+  return Result.succeed(outcome);
+});
 
 // Recovery is deliberately limited to the parsed restart form of init.
 export function allowsCorruptState(operation: DriverOp): boolean {

@@ -23,51 +23,45 @@ export type SyncOptions = {
 };
 
 /** Fetch, inspect, resolve the base, record the sync step, and persist state. */
-export function run(
+export const run = Effect.fn("Sync.run")(function* (
   context: WorkflowContext,
   options: SyncOptions,
-): Effect.Effect<Outcome.OpOutcome, never, StateStore> {
-  return Effect.gen(function* () {
-    const startedAt = yield* Effect.sync(nowIso);
-    const fetched = yield* fetchPhase(context, options.noVcs);
-    if (Result.isFailure(fetched)) {
-      return yield* failSync(context, fetched.failure);
-    }
-    const phases = fetched.success;
-    const inspected = options.noVcs ? null : yield* Vcs.inspectDirty(context);
-    if (inspected !== null && Vcs.Dirty.$is("InspectionFailed")(inspected)) {
-      return yield* failSync(
-        context,
-        Outcome.append(phaseOutput(phases), inspected.outcome),
-      );
-    }
-    const resolvedContext = yield* resolveContext(context, options, startedAt);
-    if (Result.isFailure(resolvedContext)) {
-      return yield* failSync(context, resolvedContext.failure);
-    }
-    const resolved = yield* basePhase(
+): Effect.fn.Return<Outcome.OpOutcome, never, StateStore> {
+  const startedAt = yield* Effect.sync(nowIso);
+  const fetched = yield* fetchPhase(context, options.noVcs);
+  if (Result.isFailure(fetched)) {
+    return yield* failSync(context, fetched.failure);
+  }
+  const phases = fetched.success;
+  const inspected = options.noVcs ? null : yield* Vcs.inspectDirty(context);
+  if (inspected !== null && Vcs.Dirty.$is("InspectionFailed")(inspected)) {
+    return yield* failSync(
       context,
-      options,
-      resolvedContext.success,
+      Outcome.append(phaseOutput(phases), inspected.outcome),
     );
-    if (Result.isFailure(resolved)) {
-      return yield* failSync(context, resolved.failure);
-    }
-    const base = resolved.success;
-    const dirtyWarning: Outcome.OpOutcome =
-      inspected !== null && Vcs.Dirty.$is("DirtyDetected")(inspected)
-        ? Outcome.failure(
-            0,
-            "Dirty tree detected. Continuing will create a fresh branch on top of these changes. If you wanted the agent to extend your WIP in place without touching git, re-run with --no-vcs.\n",
-          )
-        : Outcome.success;
-    const protocol = yield* recordPhase(context, options, startedAt, base);
-    return Outcome.append(
-      Outcome.append(phaseOutput(phases), dirtyWarning),
-      protocol,
-    );
-  });
-}
+  }
+  const resolvedContext = yield* resolveContext(context, options, startedAt);
+  if (Result.isFailure(resolvedContext)) {
+    return yield* failSync(context, resolvedContext.failure);
+  }
+  const resolved = yield* basePhase(context, options, resolvedContext.success);
+  if (Result.isFailure(resolved)) {
+    return yield* failSync(context, resolved.failure);
+  }
+  const base = resolved.success;
+  const dirtyWarning: Outcome.OpOutcome =
+    inspected !== null && Vcs.Dirty.$is("DirtyDetected")(inspected)
+      ? Outcome.failure(
+          0,
+          "Dirty tree detected. Continuing will create a fresh branch on top of these changes. If you wanted the agent to extend your WIP in place without touching git, re-run with --no-vcs.\n",
+        )
+      : Outcome.success;
+  const protocol = yield* recordPhase(context, options, startedAt, base);
+  return Outcome.append(
+    Outcome.append(phaseOutput(phases), dirtyWarning),
+    protocol,
+  );
+});
 
 type FetchPhase = {
   quietFetch: Outcome.OpOutcome;

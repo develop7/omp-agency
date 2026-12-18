@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { StepName, wire } from "../vocabularies.js";
+import { StepName, StepStatus, wire } from "../vocabularies.js";
 import * as Args from "./args.js";
 import type { WorkflowContext } from "./context.js";
 import { isoToEpoch, nowIso } from "./iso.js";
@@ -132,7 +132,7 @@ export function compute(
     }
     const totalDuration = Math.max(0, totalEnd.success - totalStart.success);
     const nonSkipped = rows.filter(
-      (item) => item.step.status._tag !== "skipped",
+      (item) => !StepStatus.$is("skipped")(item.step.status),
     );
     const durations = nonSkipped.map((item) => ({
       step: item.step,
@@ -144,13 +144,13 @@ export function compute(
       .filter(Option.isSome)
       .map((name) => name.value);
     const skipped = rows
-      .filter((item) => item.step.status._tag === "skipped")
+      .filter((item) => StepStatus.$is("skipped")(item.step.status))
       .map((item) => ({
         name: item.step.name,
         reason: item.step.reason,
       }));
     const failed = rows
-      .filter((item) => item.step.status._tag === "failed")
+      .filter((item) => StepStatus.$is("failed")(item.step.status))
       .map((item) => item.step.name);
     return Result.succeed({
       rows,
@@ -290,7 +290,7 @@ function renderTimedRow(totalDuration: number, item: DoneRow): string {
     skipped: () => "—",
   });
   const bold =
-    step.status._tag !== "skipped" &&
+    !StepStatus.$is("skipped")(step.status) &&
     totalDuration > 0 &&
     Math.floor((seconds * 100) / totalDuration) >= dominantPercentThreshold;
   const durationText = bold ? `**${fmtDur(seconds)}**` : fmtDur(seconds);
