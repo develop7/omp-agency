@@ -1,7 +1,3 @@
-# PureScript build state (spago workspace)
-pure/.spago/
-pure/output/
-
 # Nix development results
 result
 result-*
@@ -13,12 +9,9 @@ nickel-vm/target/
 
 # JavaScript test dependencies and generated extension bundle
 node_modules/
-dist/agency-tools.mjs
+dist/
 
 # Generated runtime artifacts (build outputs, never merge inputs)
-pure/dist/
 nickel-vm/dist/
 # Legacy migration residue (never merge inputs)
 .do-results.json
-pure/.state-store-*
-pure/.other-worktree-*

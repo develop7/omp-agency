@@ -13,7 +13,7 @@ teardown() {
 }
 
 run_done() {
-  run node "$REPO_ROOT/pure/dist/agency-do.js" done
+  run node "$REPO_ROOT/dist/agency-do.js" done
 }
 
 # Seed one fixed-timestamp run: `seed "$startedAt" "$status" <<'EOF' [steps] EOF`.
@@ -121,8 +121,8 @@ EOF
 }
 
 @test "unfinished job blocks the summary" {
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver init "job fixture" >/dev/null
-  node "$REPO_ROOT/pure/dist/agency-do.js" do-driver job-start j1 "Pass 1" police >/dev/null
+  node "$REPO_ROOT/dist/agency-do.js" do-driver init "job fixture" >/dev/null
+  node "$REPO_ROOT/dist/agency-do.js" do-driver job-start j1 "Pass 1" police >/dev/null
 
   run_done
   [ "$status" -ne 0 ]

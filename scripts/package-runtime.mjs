@@ -30,12 +30,14 @@ const USAGE = `usage: package-runtime.mjs --out <dir> [--catalog <repo> <ref> <s
 
 const RUNTIME_FILES = [
   "src/agency-tools.ts",
+  "src/vocabulary-names.ts",
   "src/workflow-vocabulary.ts",
   "src/tool-results.ts",
   "src/tool-result-renderer.ts",
-  "pure/dist/agency-api.js",
+  "dist/agency-api.js",
   "nickel-vm/scripts/workflow-runtime.mjs",
   "nickel-vm/dist/nickel_vm.js",
+  "nickel-vm/dist/package.json",
   "nickel-vm/dist/nickel_vm_bg.wasm",
 ];
 

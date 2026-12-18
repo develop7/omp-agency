@@ -18,7 +18,7 @@ This installs:
 
 - **Skills** (`talk`, `do`, `hickey`, `lowy`, `code-police`, `fact-check`, `elegance`, `ralph`, `forge-pr`) — discovered from the plugin's `skills/` directory
 - **Agents** (`hickey`, `lowy`) — discovered from the plugin's `agents/` directory, available as `task` tool agent types
-- **Extension** (`agency-tools`) — registers the five `/do` operation tools (`vcs_read`, `vcs_write`, `forge`, `workflow`, `agency_driver`) over the PureScript core
+- **Extension** (`agency-tools`) — registers the five `/do` operation tools (`vcs_read`, `vcs_write`, `forge`, `workflow`, `agency_driver`) over the TypeScript core
 
 For local development:
 
@@ -28,10 +28,10 @@ omp plugin link ./path/to/agency
 
 > **Build first.** A source checkout ships no generated runtime artifacts.
 > Run `just build nickel-build` inside the checkout before linking — without
-> the built `pure/dist/agency-api.js` and `nickel-vm/dist/` glue the extension
+> the built `dist/agency-api.js` and `nickel-vm/dist/` glue the extension
 > cannot load.
 
-For PureScript and Nickel WASM development, the repository root provides recipes that self-route
+For TypeScript and Nickel WASM development, the repository root provides recipes that self-route
 through the pinned Nix toolchain: run `just test` or `just ci` directly from a bare host, and inside
 `nix develop` they run without re-entering. Bundle-level recipes build the generated artifacts
 first, so a clean checkout works out of the box.

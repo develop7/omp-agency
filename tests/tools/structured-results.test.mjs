@@ -124,8 +124,7 @@ test("forge rejects malformed JSON projections but leaves jq text uninterpreted"
 });
 
 test("forge capability absence is data but unsupported operations still fail", async () => {
-  const cliPath = new URL("../../pure/dist/agency-do.js", import.meta.url)
-    .pathname;
+  const cliPath = new URL("../../dist/agency-do.js", import.meta.url).pathname;
   await withIsolatedRepo(async (cwd) => {
     const tools = registerTools();
     for (const forge of ["github", "unknown"]) {

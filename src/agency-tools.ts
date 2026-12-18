@@ -3,7 +3,14 @@ import type { Type } from "@oh-my-pi/omptype";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { evaluateWorkflow } from "../nickel-vm/scripts/workflow-runtime.mjs";
-import { workflowEntryPoints, workflowSteps } from "./workflow-vocabulary.js";
+import {
+  activeStatuses,
+  allJobOutcomes,
+  stepStatuses,
+  workflowEntryPoints,
+  workflowSteps,
+  workflowStatuses,
+} from "./vocabulary-names.js";
 import { toolResult } from "./tool-results.js";
 import { renderResult } from "./tool-result-renderer.js";
 
@@ -11,8 +18,8 @@ type ApiRequest = {
   tool: string;
   args: string[];
   captureOutput: boolean;
-  stateRoot?: string;
-  workspaceDir?: string;
+  stateRoot?: string | null;
+  workspaceDir?: string | null;
 };
 
 type ApiResult = {
@@ -23,7 +30,7 @@ type ApiResult = {
 };
 
 type AgencyApi = {
-  runTool(request: ApiRequest): () => ApiResult;
+  runTool(request: ApiRequest): Promise<ApiResult>;
 };
 
 type ToolContext = {
@@ -33,8 +40,13 @@ type ToolContext = {
 let apiPromise: Promise<AgencyApi> | undefined;
 
 async function loadApi(): Promise<AgencyApi> {
-  apiPromise ??=
-    import("../pure/dist/agency-api.js") as unknown as Promise<AgencyApi>;
+  apiPromise ??= import("../dist/agency-api.js").then(
+    (module) => module as unknown as AgencyApi,
+    (error) => {
+      apiPromise = undefined;
+      throw error;
+    },
+  );
   return apiPromise;
 }
 
@@ -67,7 +79,7 @@ async function runApi(
     captureOutput: true,
     stateRoot: agencyStateRoot(pi),
     workspaceDir: cwd,
-  })();
+  });
 }
 
 async function executeApi(
@@ -130,7 +142,7 @@ export default function (pi: ExtensionAPI) {
   const selector = text.regex(/^[^-]/, "A selector cannot be a CLI flag");
   const strings = z.array(text);
   const step = z.enum(workflowSteps);
-  const status = z.enum(["passed", "failed", "skipped"]);
+  const status = z.enum(stepStatuses);
 
   // Only traverse the union/object forms emitted by these operation contracts.
   // Names stay owned by the schemas, including nested body-operation unions.
@@ -666,8 +678,8 @@ export default function (pi: ExtensionAPI) {
     supportsIssueView: boolean,
     supportsPrChecks: boolean,
     requireRemote: boolean,
-    active: z.enum(["idle", "working", "waiting"]),
-    status: z.enum(["idle", "running", "completed", "failed"]),
+    active: z.enum(activeStatuses),
+    status: z.enum(workflowStatuses),
     from: z.enum(workflowEntryPoints),
     steps: z.array(recordedStep),
     pendingStep: pendingStep.nullable(),
@@ -736,7 +748,7 @@ export default function (pi: ExtensionAPI) {
           .object({
             op: z.literal("job-end"),
             id: text,
-            outcome: z.enum(["completed", "failed", "cancelled", "escalated"]),
+            outcome: z.enum(allJobOutcomes),
             // The driver maps "" to absent, so an empty reason would fail the
             // non-completed outcome rule only after passing the schema — the
             // contract must reject it up front instead.
