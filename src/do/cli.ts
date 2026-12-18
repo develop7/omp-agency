@@ -14,44 +14,40 @@ const availableScripts =
   "Available: vcs-op, forge-op, do-results, do-driver, sync, done, nickel-cli\n";
 
 /** Dispatch argv to the selected legacy script and return its exit code. */
-export function dispatch(
+export const dispatch = Effect.fn("Cli.dispatch")(function* (
   args: string[],
-): Effect.Effect<number, never, StateStore> {
+): Effect.fn.Return<number, never, StateStore> {
   const [script, ...rest] = args;
   if (script === undefined) {
-    return Effect.gen(function* () {
-      yield* Sys.stderrWrite("agency-do: no script given\n" + availableScripts);
-      return 1;
-    });
+    yield* Sys.stderrWrite("agency-do: no script given\n" + availableScripts);
+    return 1;
   }
   switch (script) {
     case "vcs-op":
-      return dispatchVcs(rest);
+      return yield* dispatchVcs(rest);
     case "forge-op":
-      return dispatchForge(rest);
+      return yield* dispatchForge(rest);
     case "do-results":
-      return runParsed(Ops.parseResultsOp(rest), Ops.runResultsOp);
+      return yield* runParsed(Ops.parseResultsOp(rest), Ops.runResultsOp);
     case "do-driver":
-      return runParsedWith(
+      return yield* runParsedWith(
         Ops.allowsCorruptState,
         Ops.parseDriverOp(rest),
         Ops.runDriverOp,
       );
     case "sync":
-      return runParsed(Ops.parseSyncOp(rest), Ops.runSyncOp);
+      return yield* runParsed(Ops.parseSyncOp(rest), Ops.runSyncOp);
     case "done":
-      return runParsed(Ops.parseDoneOp(rest), Ops.runDoneOp);
+      return yield* runParsed(Ops.parseDoneOp(rest), Ops.runDoneOp);
     case "nickel-cli":
-      return runParsed(Ops.parseNickelOp(rest), Ops.runNickelOp);
+      return yield* runParsed(Ops.parseNickelOp(rest), Ops.runNickelOp);
     default:
-      return Effect.gen(function* () {
-        yield* Sys.stderrWrite(
-          `agency-do: unknown script '${script}'\n${availableScripts}`,
-        );
-        return 1;
-      });
+      yield* Sys.stderrWrite(
+        `agency-do: unknown script '${script}'\n${availableScripts}`,
+      );
+      return 1;
   }
-}
+});
 
 export async function main(): Promise<void> {
   await Effect.runPromise(

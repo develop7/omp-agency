@@ -325,13 +325,13 @@ export const runVcsOp = Effect.fn("Vcs.runVcsOp")(function* (
 
 // Fetch only the selected workflow remote. Origin is preferred; a lone
 // non-origin remote is accepted, while an ambiguous remote set is rejected.
-export function fetchValue(
+export const fetchValue = Effect.fn("Vcs.fetchValue")(function* (
   context: WorkflowContext,
-): Effect.Effect<Outcome.OpOutcome> {
+): Effect.fn.Return<Outcome.OpOutcome> {
   const strategy = strategyFor(context.vcs);
-  if (strategy === null) return Effect.succeed(noVcsOutcome);
-  return strategy.fetch(context);
-}
+  if (strategy === null) return yield* Effect.succeed(noVcsOutcome);
+  return yield* strategy.fetch(context);
+});
 
 function gitFetch(context: WorkflowContext): Effect.Effect<Outcome.OpOutcome> {
   return withRemote(context, (remote) =>
@@ -346,13 +346,13 @@ function jjFetch(context: WorkflowContext): Effect.Effect<Outcome.OpOutcome> {
 }
 
 // Refresh remote HEAD only when Git has a selected remote.
-export function refreshDefaultBranchValue(
-  context: WorkflowContext,
-): Effect.Effect<Outcome.OpOutcome> {
+export const refreshDefaultBranchValue = Effect.fn(
+  "Vcs.refreshDefaultBranchValue",
+)(function* (context: WorkflowContext): Effect.fn.Return<Outcome.OpOutcome> {
   const strategy = strategyFor(context.vcs);
-  if (strategy === null) return Effect.succeed(Outcome.success);
-  return strategy.refreshDefault(context);
-}
+  if (strategy === null) return yield* Effect.succeed(Outcome.success);
+  return yield* strategy.refreshDefault(context);
+});
 
 function jjRefreshDefault(
   _context: WorkflowContext,
@@ -516,19 +516,17 @@ function resolveBase(
 // Forge and VCS mutations consume one remote-selection policy: origin when
 // present, otherwise exactly one configured remote. Multiple non-origin
 // remotes are ambiguous and never selected by position.
-export function remoteUrlValue(
+export const remoteUrlValue = Effect.fn("Vcs.remoteUrlValue")(function* (
   context: WorkflowContext,
-): Effect.Effect<Result.Result<string, string>> {
-  return Effect.gen(function* () {
-    const result = yield* remoteUrlResult(context);
-    if (result.code === 0) return Result.succeed(result.value);
-    return Result.fail(
-      result.stderr === ""
-        ? "vcs-op: unable to read remote URL"
-        : result.stderr.trim(),
-    );
-  });
-}
+): Effect.fn.Return<Result.Result<string, string>> {
+  const result = yield* remoteUrlResult(context);
+  if (result.code === 0) return Result.succeed(result.value);
+  return Result.fail(
+    result.stderr === ""
+      ? "vcs-op: unable to read remote URL"
+      : result.stderr.trim(),
+  );
+});
 
 function remoteUrlResult(context: WorkflowContext): Effect.Effect<VcsValue> {
   return Effect.gen(function* () {
@@ -550,20 +548,20 @@ function remoteUrlResult(context: WorkflowContext): Effect.Effect<VcsValue> {
 // Under jj the bookmark on @ is the head; with no bookmark there, the
 // bookmark on @- (the just-described feature change) is the feature
 // branch, matching currentBranchValue's --stack semantics.
-export function headRevisionValue(
+export const headRevisionValue = Effect.fn("Vcs.headRevisionValue")(function* (
   context: WorkflowContext,
-): Effect.Effect<VcsValue> {
+): Effect.fn.Return<VcsValue> {
   const strategy = strategyFor(context.vcs);
   if (strategy === null) {
-    return Effect.succeed({
+    return {
       code: 1,
       value: "",
       stdout: "",
       stderr: "vcs-op: no VCS detected\n",
-    });
+    };
   }
-  return strategy.headRevision(context);
-}
+  return yield* strategy.headRevision(context);
+});
 
 function gitHeadRevision(context: WorkflowContext): Effect.Effect<VcsValue> {
   return Effect.gen(function* () {
@@ -577,19 +575,17 @@ function gitHeadRevision(context: WorkflowContext): Effect.Effect<VcsValue> {
 }
 
 // Resolve a real default ref; never manufacture a conventional name.
-export function defaultBranchValue(
-  context: WorkflowContext,
-): Effect.Effect<VcsValue> {
-  const strategy = strategyFor(context.vcs);
-  if (strategy === null) {
-    return Effect.succeed(
-      failureValue(
+export const defaultBranchValue = Effect.fn("Vcs.defaultBranchValue")(
+  function* (context: WorkflowContext): Effect.fn.Return<VcsValue> {
+    const strategy = strategyFor(context.vcs);
+    if (strategy === null) {
+      return failureValue(
         "vcs-op: unable to resolve default branch (no VCS detected)",
-      ),
-    );
-  }
-  return strategy.defaultBranch(context);
-}
+      );
+    }
+    return yield* strategy.defaultBranch(context);
+  },
+);
 
 function gitDefaultBranch(context: WorkflowContext): Effect.Effect<VcsValue> {
   return Effect.gen(function* () {
@@ -638,22 +634,22 @@ function jjDefaultBranch(context: WorkflowContext): Effect.Effect<VcsValue> {
 }
 
 // Query the branch used by sync's --stack policy, preserving failures.
-export function currentBranchValue(
-  context: WorkflowContext,
-): Effect.Effect<VcsValue> {
-  const strategy = strategyFor(context.vcs);
-  if (strategy === null) {
-    // Unknown is a valid empty query result for --stack: there is no branch
-    // to stack onto, and the caller emits its existing guidance.
-    return Effect.succeed({
-      code: 0,
-      value: "",
-      stdout: "",
-      stderr: "",
-    });
-  }
-  return strategy.currentBranch(context);
-}
+export const currentBranchValue = Effect.fn("Vcs.currentBranchValue")(
+  function* (context: WorkflowContext): Effect.fn.Return<VcsValue> {
+    const strategy = strategyFor(context.vcs);
+    if (strategy === null) {
+      // Unknown is a valid empty query result for --stack: there is no branch
+      // to stack onto, and the caller emits its existing guidance.
+      return {
+        code: 0,
+        value: "",
+        stdout: "",
+        stderr: "",
+      };
+    }
+    return yield* strategy.currentBranch(context);
+  },
+);
 
 function gitCurrentBranch(context: WorkflowContext): Effect.Effect<VcsValue> {
   return Effect.gen(function* () {
@@ -719,16 +715,16 @@ function outcomeValue(outcome: Outcome.OpOutcome): VcsValue {
 
 // Compare the current revision to a resolved default semantically rather
 // than treating differently named local aliases as feature branches.
-export function currentAtDefault(
+export const currentAtDefault = Effect.fn("Vcs.currentAtDefault")(function* (
   context: WorkflowContext,
   base: string,
-): Effect.Effect<Result.Result<boolean, string>> {
+): Effect.fn.Return<Result.Result<boolean, string>> {
   const strategy = strategyFor(context.vcs);
   if (strategy === null) {
-    return Effect.succeed(Result.fail("vcs-op: no VCS detected"));
+    return Result.fail("vcs-op: no VCS detected");
   }
-  return strategy.currentAtDefault(context, base);
-}
+  return yield* strategy.currentAtDefault(context, base);
+});
 
 function gitCurrentAtDefault(
   context: WorkflowContext,
@@ -758,17 +754,17 @@ function jjCurrentAtDefault(
 }
 
 // Validate persisted and explicit base names against actual refs.
-export function validateBase(
+export const validateBase = Effect.fn("Vcs.validateBase")(function* (
   context: WorkflowContext,
   base: string,
-): Effect.Effect<Result.Result<void, string>> {
-  if (base === "") return Effect.succeed(Result.fail("base must not be empty"));
+): Effect.fn.Return<Result.Result<void, string>> {
+  if (base === "") return Result.fail("base must not be empty");
   const strategy = strategyFor(context.vcs);
   if (strategy === null) {
-    return Effect.succeed(Result.fail("vcs-op: no VCS detected"));
+    return Result.fail("vcs-op: no VCS detected");
   }
-  return strategy.validateBase(context, base);
-}
+  return yield* strategy.validateBase(context, base);
+});
 
 function gitValidateBase(
   context: WorkflowContext,
@@ -794,20 +790,18 @@ function jjValidateBase(
 
 // Inspect the working copy without conflating a clean tree with a failed
 // inspection. The sync operation propagates InspectionFailed unchanged.
-export function inspectDirty(
+export const inspectDirty = Effect.fn("Vcs.inspectDirty")(function* (
   context: WorkflowContext,
-): Effect.Effect<DirtyState> {
+): Effect.fn.Return<DirtyState> {
   const strategy = strategyFor(context.vcs);
-  if (strategy === null) return Effect.succeed(Dirty.NoVcsDetected());
-  return Effect.gen(function* () {
-    const result = yield* strategy.workingCopy(context);
-    if (result.code !== 0) {
-      return Dirty.InspectionFailed({ outcome: Outcome.fromExec(result) });
-    }
-    if (result.stdout.trim() !== "") return Dirty.DirtyDetected();
-    return Dirty.Clean();
-  });
-}
+  if (strategy === null) return Dirty.NoVcsDetected();
+  const result = yield* strategy.workingCopy(context);
+  if (result.code !== 0) {
+    return Dirty.InspectionFailed({ outcome: Outcome.fromExec(result) });
+  }
+  if (result.stdout.trim() !== "") return Dirty.DirtyDetected();
+  return Dirty.Clean();
+});
 
 // Share the inspection and listing query, retaining subprocess diagnostics.
 function workingCopyResult(

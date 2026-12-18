@@ -20,6 +20,14 @@ export const isDir = (path: string): Effect.Effect<boolean> =>
     }
   });
 
+/** Whether a Node error carries the ENOENT (missing file) code. */
+export function isEnoent(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return false;
+  }
+  return error.code === "ENOENT";
+}
+
 /** Read a UTF-8 file synchronously, mapping read errors to the error channel. */
 export const readUtf8 = (path: string): Effect.Effect<string, unknown> =>
   Effect.try({

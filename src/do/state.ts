@@ -586,10 +586,9 @@ export function encodeState(state: State): Json {
   if (Option.isSome(state.pendingStep))
     encoded["pendingStep"] = pendingJson(state.pendingStep.value);
   if (state.jobs.length > 0) encoded["jobs"] = state.jobs.map(jobJson);
-  const extras = [...state.extras.entries()].sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
-  for (const [key, value] of extras) encoded[key] = value;
+  for (const key of [...state.extras.keys()].sort()) {
+    encoded[key] = state.extras.get(key);
+  }
   return encoded;
 }
 
@@ -998,36 +997,25 @@ export function legacyStatePath(workspace: string): string {
   return `${workspace}/.do-results.json`;
 }
 
-function errnoCode(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null || !("code" in error))
-    return undefined;
-  const code = error.code;
-  return typeof code === "string" ? code : undefined;
-}
-
 /**
- * Read the legacy working-tree document only for explicit migration. ENOENT
- * means absent; other read and parse failures remain visible.
+ * Read the legacy working-tree document only for explicit migration. A
+ * missing file (Sys.isEnoent) means absent; other read and parse failures
+ * remain visible.
  */
-export function readLegacyState(
+export const readLegacyState = Effect.fn("State.readLegacyState")(function* (
   workspace: string,
-): Effect.Effect<Result.Result<Option.Option<State>, string>> {
+): Effect.fn.Return<Result.Result<Option.Option<State>, string>> {
   const path = legacyStatePath(workspace);
-  return Effect.catch(
-    Effect.map(
-      Sys.readUtf8(path),
-      (source): Result.Result<Option.Option<State>, string> => {
-        const parsed = parseState(source);
-        return Result.isFailure(parsed)
-          ? Result.fail(`state: cannot parse ${path}: ${parsed.failure}`)
-          : Result.succeed(Option.some(parsed.success));
-      },
-    ),
-    (error) =>
-      Effect.succeed(
-        errnoCode(error) === "ENOENT"
-          ? Result.succeed(Option.none())
-          : Result.fail(errorText(error)),
-      ),
-  );
-}
+  return yield* Effect.match(Sys.readUtf8(path), {
+    onSuccess: (source): Result.Result<Option.Option<State>, string> => {
+      const parsed = parseState(source);
+      return Result.isFailure(parsed)
+        ? Result.fail(`state: cannot parse ${path}: ${parsed.failure}`)
+        : Result.succeed(Option.some(parsed.success));
+    },
+    onFailure: (error): Result.Result<Option.Option<State>, string> =>
+      Sys.isEnoent(error)
+        ? Result.succeed(Option.none())
+        : Result.fail(errorText(error)),
+  });
+});
