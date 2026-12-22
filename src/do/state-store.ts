@@ -120,26 +120,28 @@ function enableWal(db: DatabaseSync, dbPath: string): void {
   const deadline = performance.now() + BUSY_TIMEOUT_MS;
   db.exec("PRAGMA busy_timeout = 0");
   for (;;) {
+    let journalMode: unknown;
     try {
-      const journalMode = pragmaValue(
+      journalMode = pragmaValue(
         db,
         "PRAGMA journal_mode = WAL",
         "journal_mode",
       );
-      if (
-        typeof journalMode === "string" &&
-        journalMode.toLowerCase() === "wal"
-      ) {
-        db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-        return;
-      }
-      throw new Error(`state: SQLite WAL mode unavailable at ${dbPath}`);
     } catch (error) {
       if (!isSqliteBusy(error) || performance.now() >= deadline) throw error;
       sleepSync(
         Math.min(WAL_RETRY_DELAY_MS, Math.max(1, deadline - performance.now())),
       );
+      continue;
     }
+    if (
+      typeof journalMode === "string" &&
+      journalMode.toLowerCase() === "wal"
+    ) {
+      db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+      return;
+    }
+    throw new Error(`state: SQLite WAL mode unavailable at ${dbPath}`);
   }
 }
 
