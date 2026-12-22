@@ -98,9 +98,14 @@ export const snapshot = async (cwd) => JSON.stringify(await readState(cwd));
 /**
  * Resolve the workspace's SQLite database file under the state root. `root`
  * lets a test assert a non-default root; otherwise the current
- * AGENCY_STATE_DIR is read per call. Without a root, path resolution fails.
+ * AGENCY_STATE_DIR is read per call. Without a root, it throws a diagnostic.
  */
 export function stateDbPath(cwd, root = process.env.AGENCY_STATE_DIR) {
+  if (root === undefined || root === "") {
+    throw new Error(
+      "stateDbPath: no state root (set AGENCY_STATE_DIR or pass root)",
+    );
+  }
   const workspacePath = realpathSync.native(cwd);
   const digest = createHash("sha256").update(workspacePath).digest("hex");
   return join(root, `${digest}.db`);
