@@ -10,7 +10,7 @@ test: test-tools test-do
     {{ nix_shell }} env REPO_ROOT={{ repo }} bats -r tests/
 
 # Run the TypeScript core unit tests (vitest).
-test-do:
+test-do: node-deps
     {{ nix_shell }} npx vitest run tests/do
 
 # Install the lockfile-pinned Node dependencies for all Node consumers.
@@ -83,7 +83,7 @@ build: workflow-vocabulary node-deps
     {{ nix_shell }} esbuild src/do/cli.ts --bundle --format=esm --platform=node --outfile=dist/agency-do.js
 
 # Typecheck the TypeScript core and unit tests.
-typecheck:
+typecheck: node-deps
     {{ nix_shell }} npx tsc --noEmit -p tsconfig.json
 
 # Full CI: bats + typed tool boundary + TS core and VM unit tests + all quality gates.
@@ -102,7 +102,8 @@ runtime-check out='dist-package': build nickel-build
 # Build the Nickel WASM VM with the pinned toolchain and install it into
 # nickel-vm/dist/ (the generated runtime artifact; no longer checked in).
 nickel-build:
-    @out=$(nix build {{ repo }}#nickelVmWasm --print-out-paths --no-link); \
+    @set -euo pipefail; \
+      out=$(nix build {{ repo }}#nickelVmWasm --print-out-paths --no-link); \
       rm -rf nickel-vm/dist; \
       mkdir -p nickel-vm/dist; \
       cp -fr "$out/dist/." nickel-vm/dist/; \

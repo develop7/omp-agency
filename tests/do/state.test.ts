@@ -1,7 +1,10 @@
 import { describe, test, expect, afterEach, it } from "@effect/vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import { Effect } from "effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -90,6 +93,21 @@ describe("state codec", () => {
     expect(encoded).toBe(
       '{"workflow":"do","startedAt":"2024-01-01T00:00:00Z","active":"working","status":"running","steps":[],"customField":{"nested":[true,2]},"customText":"kept"}',
     );
+  });
+
+  test("`__proto__` extra survives parse and set encoding", () => {
+    const parsed = successOf(
+      State.parseState('{"__proto__":{"polluted":true}}'),
+    );
+    const encoded = State.stringifyState(parsed);
+    expect(encoded).toContain('"__proto__":{"polluted":true}');
+    expect(Object.hasOwn(JSON.parse(encoded), "__proto__")).toBe(true);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+    const withSet = successOf(
+      State.setField("__proto__", "kept", State.emptyState),
+    );
+    expect(State.stringifyState(withSet)).toContain('"__proto__":"kept"');
   });
 
   test("unknown boolean/object value remains available and round-trips through set", () => {
@@ -347,6 +365,109 @@ describe("state storage", () => {
       }),
     );
 
+    it.effect("reports a corrupt non-text state_json row", () =>
+      Effect.gen(function* () {
+        const storageRoot = yield* Effect.promise(() =>
+          makeTempDir("state-store-"),
+        );
+        const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+        const store = yield* State.resolveStore({
+          stateDir: cwd,
+          stateRoot: Option.some(storageRoot),
+        });
+        const db = new DatabaseSync(store.dbPath);
+        db.exec(
+          "CREATE TABLE run (workspace_path TEXT PRIMARY KEY, state_json TEXT)",
+        );
+        db.exec("PRAGMA user_version = 1");
+        db.prepare(
+          "INSERT INTO run(workspace_path, state_json) VALUES (?, ?)",
+        ).run(store.workspacePath, new Uint8Array([1, 2, 3]));
+        db.close();
+
+        const read = yield* State.readState({ store });
+        expect(Result.isFailure(read)).toBe(true);
+        const failure = failureOf(read);
+        expect(failure).toContain("state: cannot read");
+        expect(failure).toContain("corrupt state row");
+      }),
+    );
+
+    it.effect(
+      "reports inaccessible store paths instead of reporting absent state",
+      () =>
+        Effect.gen(function* () {
+          const tempRoot = yield* Effect.promise(() =>
+            makeTempDir("state-root-blocked-"),
+          );
+          const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+          const blocker = join(tempRoot, "not-a-directory");
+          yield* Effect.promise(() => writeFile(blocker, "blocked"));
+          const store = yield* State.resolveStore({
+            stateDir: cwd,
+            stateRoot: Option.some(blocker),
+          });
+
+          const read = yield* State.readState({ store });
+          expect(Result.isFailure(read)).toBe(true);
+          const failure = failureOf(read);
+          expect(failure).toContain("state: cannot read");
+          expect(failure).toContain(store.dbPath);
+        }),
+    );
+
+    it.effect(
+      "retries the WAL transition while another connection holds a fresh store",
+      () =>
+        Effect.gen(function* () {
+          const storageRoot = yield* Effect.promise(() =>
+            makeTempDir("state-store-"),
+          );
+          const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+          const store = yield* State.resolveStore({
+            stateDir: cwd,
+            stateRoot: Option.some(storageRoot),
+          });
+          // The worker holds the SQLite write lock briefly on another thread
+          // while the synchronous writer retries on this thread; the blocked
+          // main thread cannot signal its release, so a short real delay is
+          // the only way to exercise the contention window.
+          const worker = new Worker(
+            `import { parentPort, workerData } from "node:worker_threads";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync(workerData.dbPath);
+db.exec("PRAGMA busy_timeout = 5000");
+db.exec("BEGIN IMMEDIATE");
+parentPort.postMessage("locked");
+setTimeout(() => {
+  db.exec("ROLLBACK");
+  db.close();
+  parentPort.postMessage("released");
+}, workerData.holdMs);`,
+            { eval: true, workerData: { dbPath: store.dbPath, holdMs: 100 } },
+          );
+          try {
+            const [message] = yield* Effect.promise(() =>
+              once(worker, "message"),
+            );
+            if (message !== "locked")
+              throw new Error(`unexpected worker message: ${String(message)}`);
+            const state = successOf(
+              State.setField("task", "contended", State.emptyState),
+            );
+            yield* State.writeState({ store }, state);
+            const read = yield* State.readState({ store });
+            expect(
+              Result.isSuccess(read) && Option.isSome(read.success)
+                ? State.stringifyState(read.success.value)
+                : null,
+            ).toBe(State.stringifyState(state));
+          } finally {
+            yield* Effect.promise(() => worker.terminate());
+          }
+        }),
+    );
+
     it.effect(
       "round-trips through SQLite, rolls back failed transactions, isolates worktrees",
       () =>
@@ -375,16 +496,13 @@ describe("state storage", () => {
               : null,
           ).toBe(State.stringifyState(original));
 
+          const changed = successOf(
+            State.setField("task", "discarded", original),
+          );
           const tx = yield* State.withStateTransaction(
             workspace,
             Effect.gen(function* () {
-              const changed = yield* Effect.sync(() =>
-                State.setField("task", "discarded", original),
-              );
-              if (Result.isFailure(changed)) {
-                throw new Error(changed.failure);
-              }
-              yield* State.writeState(workspace, changed.success);
+              yield* State.writeState(workspace, changed);
               yield* Effect.sync(() => {
                 throw new Error("rollback");
               });
@@ -392,6 +510,7 @@ describe("state storage", () => {
             }),
           );
           expect(Result.isFailure(tx)).toBe(true);
+          if (Result.isFailure(tx)) expect(tx.failure).toContain("rollback");
 
           const unchanged = yield* State.readState(workspace);
           expect(
