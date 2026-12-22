@@ -101,7 +101,7 @@ export const snapshot = async (cwd) => JSON.stringify(await readState(cwd));
  * AGENCY_STATE_DIR is read per call. Without a root, it throws a diagnostic.
  */
 export function stateDbPath(cwd, root = process.env.AGENCY_STATE_DIR) {
-  if (root === undefined || root === "") {
+  if (!root) {
     throw new Error(
       "stateDbPath: no state root (set AGENCY_STATE_DIR or pass root)",
     );
