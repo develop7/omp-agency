@@ -120,15 +120,30 @@ function boundedJobValues(values: Json[]): Result.Result<Json[], string> {
     : Result.succeed(values);
 }
 
-const knownKeys = [
-  "workflow",
-  "startedAt",
-  "active",
-  "status",
-  "steps",
-  "pendingStep",
-  "jobs",
-];
+type KnownKey = Exclude<keyof State, "extras">;
+type KnownFieldReader = (state: State) => Option.Option<Json>;
+
+// One ordered registry owns known-field membership, canonical encoding order,
+// and field reads. Property order is the historical JSON order.
+const knownFields = {
+  workflow: (state: State) => Option.some(wire(state.workflow)),
+  startedAt: (state: State) => Option.some(state.startedAt),
+  active: (state: State) => Option.some(wire(state.active)),
+  status: (state: State) => Option.some(wire(state.status)),
+  steps: (state: State) => Option.some(state.steps.map(stepJson)),
+  pendingStep: (state: State) => Option.map(state.pendingStep, pendingJson),
+  // An empty jobs ledger stays absent, mirroring pendingStep.
+  jobs: (state: State) =>
+    state.jobs.length === 0
+      ? Option.none()
+      : Option.some(state.jobs.map(jobJson)),
+} satisfies Record<KnownKey, KnownFieldReader>;
+
+const knownFieldOrder = Object.keys(knownFields) as KnownKey[];
+
+function isKnownKey(key: string): key is KnownKey {
+  return Object.hasOwn(knownFields, key);
+}
 
 /**
  * Sentinel `base` for --no-vcs runs: non-empty so workflow gates pass, but
@@ -521,7 +536,7 @@ export function parseState(source: string): Result.Result<State, string> {
 
   const extras = new Map<string, Json>();
   for (const key of Object.keys(fields)) {
-    if (!knownKeys.includes(key)) extras.set(key, fields[key]);
+    if (!isKnownKey(key)) extras.set(key, fields[key]);
   }
 
   return Result.succeed({
@@ -574,18 +589,11 @@ export function jobJson(job: Job): Json {
 
 /** Encode known fields in the historical order and unknown fields sorted by key. */
 export function encodeState(state: State): Json {
-  const encoded: Record<string, Json> = {
-    workflow: wire(state.workflow),
-    startedAt: state.startedAt,
-    active: wire(state.active),
-    status: wire(state.status),
-    steps: state.steps.map(stepJson),
-  };
-  // An empty ledger stays absent, mirroring pendingStep, so state files
-  // without jobs keep their historical shape.
-  if (Option.isSome(state.pendingStep))
-    encoded["pendingStep"] = pendingJson(state.pendingStep.value);
-  if (state.jobs.length > 0) encoded["jobs"] = state.jobs.map(jobJson);
+  const encoded: Record<string, Json> = {};
+  for (const key of knownFieldOrder) {
+    const value = knownFields[key](state);
+    if (Option.isSome(value)) encoded[key] = value.value;
+  }
   for (const key of [...state.extras.keys()].sort()) {
     // defineProperty keeps an extra named "__proto__" an own data property
     // instead of invoking Object.prototype's prototype setter.
@@ -609,26 +617,9 @@ export function stringifyState(state: State): string {
  * included); a present JSON null stays a `Some` value.
  */
 export function stateGetJson(key: string, state: State): Option.Option<Json> {
-  switch (key) {
-    case "workflow":
-      return Option.some(wire(state.workflow));
-    case "startedAt":
-      return Option.some(state.startedAt);
-    case "active":
-      return Option.some(wire(state.active));
-    case "status":
-      return Option.some(wire(state.status));
-    case "steps":
-      return Option.some(state.steps.map(stepJson));
-    case "pendingStep":
-      return Option.map(state.pendingStep, pendingJson);
-    case "jobs":
-      return state.jobs.length === 0
-        ? Option.none()
-        : Option.some(state.jobs.map(jobJson));
-    default:
-      return Option.fromUndefinedOr(state.extras.get(key));
-  }
+  return isKnownKey(key)
+    ? knownFields[key](state)
+    : Option.fromUndefinedOr(state.extras.get(key));
 }
 
 /** The shell helper's string projection: absent/non-string fields are empty. */
