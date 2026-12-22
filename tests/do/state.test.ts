@@ -394,6 +394,50 @@ describe("state storage", () => {
     );
 
     it.effect(
+      "context resolution rejects corrupt state unless recovery is allowed",
+      () =>
+        Effect.gen(function* () {
+          const storageRoot = yield* Effect.promise(() =>
+            makeTempDir("state-store-"),
+          );
+          const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+          const store = yield* State.resolveStore({
+            stateDir: cwd,
+            stateRoot: Option.some(storageRoot),
+          });
+          const db = new DatabaseSync(store.dbPath);
+          db.exec(
+            "CREATE TABLE run (workspace_path TEXT PRIMARY KEY, state_json TEXT)",
+          );
+          db.exec("PRAGMA user_version = 1");
+          db.prepare(
+            "INSERT INTO run(workspace_path, state_json) VALUES (?, ?)",
+          ).run(store.workspacePath, new Uint8Array([1, 2, 3]));
+          db.close();
+
+          const rejected = yield* Ops.resolveWorkflowContext(
+            false,
+            false,
+            storageRoot,
+            cwd,
+          );
+          expect(Result.isFailure(rejected)).toBe(true);
+          if (Result.isFailure(rejected))
+            expect(rejected.failure).toContain(
+              "workflow state store is corrupt or unreadable",
+            );
+
+          const allowed = yield* Ops.resolveWorkflowContext(
+            false,
+            true,
+            storageRoot,
+            cwd,
+          );
+          expect(Result.isSuccess(allowed)).toBe(true);
+        }),
+    );
+
+    it.effect(
       "reports inaccessible store paths instead of reporting absent state",
       () =>
         Effect.gen(function* () {
