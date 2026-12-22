@@ -63,7 +63,7 @@ argument bag:
    diagnostics instead of empty messages.
 
 Keep the extension thin: preserve the TypeScript state transitions, parsers,
-and evidence format; do not port workflow rules into TypeScript or add a
+and evidence format; do not duplicate workflow rules in `src/agency-tools.ts` or add a
 second state machine. New tool operations should first land in the TypeScript
 API, then be exposed through a matching schema and node example.
 

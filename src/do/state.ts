@@ -587,7 +587,14 @@ export function encodeState(state: State): Json {
     encoded["pendingStep"] = pendingJson(state.pendingStep.value);
   if (state.jobs.length > 0) encoded["jobs"] = state.jobs.map(jobJson);
   for (const key of [...state.extras.keys()].sort()) {
-    encoded[key] = state.extras.get(key);
+    // defineProperty keeps an extra named "__proto__" an own data property
+    // instead of invoking Object.prototype's prototype setter.
+    Object.defineProperty(encoded, key, {
+      value: state.extras.get(key),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return encoded;
 }
