@@ -32,7 +32,7 @@ discovers it has nothing to do) closes with
 `agency_driver { op: "end", status: "skipped", reason }` — the reason is required, so a skipped
 summary line always names why.
 
-Each database is named by the canonical worktree path and contains one current JSON snapshot, not a relational rewrite or cross-PR history. OMP supplies its profile-derived state root; the CLI uses `AGENCY_STATE_DIR`, then the platform state directory. Set `AGENCY_STATE_DIR` per test fixture. To import an old working-tree `.do-results.json` once, run `do-driver migrate`; it preserves the legacy bytes for manual cleanup and refuses to overwrite an existing snapshot.
+Each database is named by the canonical worktree path and contains one current JSON snapshot, not a relational rewrite or cross-PR history. Both the extension and the CLI resolve the state root the same way: `AGENCY_STATE_DIR`, then `PI_CODING_AGENT_DIR` (with `agency/` appended), then the platform state directory. Set `AGENCY_STATE_DIR` per test fixture. To import an old working-tree `.do-results.json` once, run `do-driver migrate`; it preserves the legacy bytes for manual cleanup and refuses to overwrite an existing snapshot.
 
 **Across PRs**, there is no built-in memory, by design. Scope each PR small enough to land end-to-end in a day or two; branches that linger longer are a smell. When a piece of work genuinely doesn't fit in one PR, have `/talk` produce a GitHub issue with explicit phases, then run `/do` against each phase as its own PR — the issue is the cross-PR memory. See [juspay/kolu#514](https://github.com/juspay/kolu/issues/514) for the shape.
 

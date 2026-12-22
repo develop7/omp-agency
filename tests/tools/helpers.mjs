@@ -95,14 +95,24 @@ export async function readState(cwd = process.cwd()) {
 
 export const snapshot = async (cwd) => JSON.stringify(await readState(cwd));
 
-async function stateDbPath(cwd) {
+/**
+ * Resolve the workspace's SQLite database file under the state root. `root`
+ * lets a test assert a non-default root; otherwise the current
+ * AGENCY_STATE_DIR is read per call. Without a root, it throws a diagnostic.
+ */
+export function stateDbPath(cwd, root = process.env.AGENCY_STATE_DIR) {
+  if (!root) {
+    throw new Error(
+      "stateDbPath: no state root (set AGENCY_STATE_DIR or pass root)",
+    );
+  }
   const workspacePath = realpathSync.native(cwd);
   const digest = createHash("sha256").update(workspacePath).digest("hex");
-  return join(process.env.AGENCY_STATE_DIR, `${digest}.db`);
+  return join(root, `${digest}.db`);
 }
 
 export async function readStoredState(cwd) {
-  const db = new DatabaseSync(await stateDbPath(cwd), { readOnly: true });
+  const db = new DatabaseSync(stateDbPath(cwd), { readOnly: true });
   const value = db
     .prepare("SELECT state_json FROM run WHERE workspace_path = ?")
     .get(realpathSync.native(cwd))?.state_json;
@@ -112,7 +122,7 @@ export async function readStoredState(cwd) {
 
 // Test-only anomaly injection. Production and ordinary assertions use `state`.
 export async function writeStoredState(cwd, state) {
-  const db = new DatabaseSync(await stateDbPath(cwd));
+  const db = new DatabaseSync(stateDbPath(cwd));
   db.prepare("UPDATE run SET state_json = ? WHERE workspace_path = ?").run(
     typeof state === "string" ? state : JSON.stringify(state),
     realpathSync.native(cwd),
