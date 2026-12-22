@@ -15,6 +15,7 @@ import {
 test("tools resolve state from the environment when the host lacks getAgentDir", async () => {
   await withIsolatedRepo(async (cwd) => {
     const agentDir = join(cwd, "agent");
+    // withIsolatedRepo snapshots and restores process.env in its finally block.
     delete process.env.AGENCY_STATE_DIR;
     process.env.PI_CODING_AGENT_DIR = agentDir;
     await initState(cwd);
