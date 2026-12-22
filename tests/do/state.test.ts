@@ -499,18 +499,19 @@ setTimeout(() => {
           const changed = successOf(
             State.setField("task", "discarded", original),
           );
+          const rollbackSentinel = "deliberate rollback test sentinel";
           const tx = yield* State.withStateTransaction(
             workspace,
             Effect.gen(function* () {
               yield* State.writeState(workspace, changed);
               yield* Effect.sync(() => {
-                throw new Error("rollback");
+                throw new Error(rollbackSentinel);
               });
               return undefined;
             }),
           );
           expect(Result.isFailure(tx)).toBe(true);
-          if (Result.isFailure(tx)) expect(tx.failure).toContain("rollback");
+          if (Result.isFailure(tx)) expect(tx.failure).toBe(rollbackSentinel);
 
           const unchanged = yield* State.readState(workspace);
           expect(
