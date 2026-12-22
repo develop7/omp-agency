@@ -95,6 +95,7 @@ export async function readState(cwd = process.cwd()) {
 
 export const snapshot = async (cwd) => JSON.stringify(await readState(cwd));
 
+/** Resolve the workspace's SQLite database file under the state root. */
 export async function stateDbPath(cwd, root = process.env.AGENCY_STATE_DIR) {
   const workspacePath = realpathSync.native(cwd);
   const digest = createHash("sha256").update(workspacePath).digest("hex");
