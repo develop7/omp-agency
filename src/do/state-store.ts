@@ -212,18 +212,17 @@ function readRow(db: DatabaseSync, workspacePath: string): string | null {
     .prepare("SELECT state_json FROM run WHERE workspace_path = ?")
     .get(workspacePath) as { state_json?: unknown } | undefined;
   if (row === undefined) return null;
-  if (typeof row.state_json !== "string") {
-    const kind =
-      row.state_json === null
-        ? "NULL"
-        : row.state_json instanceof Uint8Array
-          ? "BLOB"
-          : typeof row.state_json;
-    throw new Error(
-      `corrupt state row for workspace ${workspacePath}: state_json is not TEXT (got ${kind})`,
-    );
-  }
-  return row.state_json;
+  const value = row.state_json;
+  if (typeof value === "string") return value;
+  const kind =
+    value === null
+      ? "NULL"
+      : value instanceof Uint8Array
+        ? "BLOB"
+        : typeof value;
+  throw new Error(
+    `corrupt state row for workspace ${workspacePath}: state_json is not TEXT (got ${kind})`,
+  );
 }
 
 /** The state persistence seam. One implementation serves every worktree;

@@ -126,14 +126,14 @@ type KnownFieldReader = (state: State) => Option.Option<Json>;
 // One ordered registry owns known-field membership, canonical encoding order,
 // and field reads. Property order is the historical JSON order.
 const knownFields = {
-  workflow: (state: State) => Option.some(wire(state.workflow)),
-  startedAt: (state: State) => Option.some(state.startedAt),
-  active: (state: State) => Option.some(wire(state.active)),
-  status: (state: State) => Option.some(wire(state.status)),
-  steps: (state: State) => Option.some(state.steps.map(stepJson)),
-  pendingStep: (state: State) => Option.map(state.pendingStep, pendingJson),
+  workflow: (state) => Option.some(wire(state.workflow)),
+  startedAt: (state) => Option.some(state.startedAt),
+  active: (state) => Option.some(wire(state.active)),
+  status: (state) => Option.some(wire(state.status)),
+  steps: (state) => Option.some(state.steps.map(stepJson)),
+  pendingStep: (state) => Option.map(state.pendingStep, pendingJson),
   // An empty jobs ledger stays absent, mirroring pendingStep.
-  jobs: (state: State) =>
+  jobs: (state) =>
     state.jobs.length === 0
       ? Option.none()
       : Option.some(state.jobs.map(jobJson)),
