@@ -95,10 +95,10 @@ export async function readState(cwd = process.cwd()) {
 
 export const snapshot = async (cwd) => JSON.stringify(await readState(cwd));
 
-async function stateDbPath(cwd) {
+export async function stateDbPath(cwd, root = process.env.AGENCY_STATE_DIR) {
   const workspacePath = realpathSync.native(cwd);
   const digest = createHash("sha256").update(workspacePath).digest("hex");
-  return join(process.env.AGENCY_STATE_DIR, `${digest}.db`);
+  return join(root, `${digest}.db`);
 }
 
 export async function readStoredState(cwd) {
