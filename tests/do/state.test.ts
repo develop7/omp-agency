@@ -416,56 +416,88 @@ describe("state storage", () => {
         }),
     );
 
-    it.effect(
-      "retries the WAL transition while another connection holds a fresh store",
-      () =>
-        Effect.gen(function* () {
-          const storageRoot = yield* Effect.promise(() =>
-            makeTempDir("state-store-"),
-          );
-          const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
-          const store = yield* State.resolveStore({
-            stateDir: cwd,
-            stateRoot: Option.some(storageRoot),
-          });
-          // The worker holds the SQLite write lock briefly on another thread
-          // while the synchronous writer retries on this thread; the blocked
-          // main thread cannot signal its release, so a short real delay is
-          // the only way to exercise the contention window.
-          const worker = new Worker(
-            `import { parentPort, workerData } from "node:worker_threads";
+    it.effect("retries the WAL transition after observing a busy attempt", () =>
+      Effect.gen(function* () {
+        const storageRoot = yield* Effect.promise(() =>
+          makeTempDir("state-store-"),
+        );
+        const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+        const store = yield* State.resolveStore({
+          stateDir: cwd,
+          stateRoot: Option.some(storageRoot),
+        });
+        const state = successOf(
+          State.setField("task", "contended", State.emptyState),
+        );
+        const lockWorker = new Worker(
+          `import { parentPort, workerData } from "node:worker_threads";
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync(workerData.dbPath);
 db.exec("PRAGMA busy_timeout = 5000");
 db.exec("BEGIN IMMEDIATE");
 parentPort.postMessage("locked");
-setTimeout(() => {
+parentPort.on("message", (message) => {
+  if (message !== "release") return;
   db.exec("ROLLBACK");
   db.close();
   parentPort.postMessage("released");
-}, workerData.holdMs);`,
-            { eval: true, workerData: { dbPath: store.dbPath, holdMs: 100 } },
+});`,
+          { eval: true, workerData: { dbPath: store.dbPath } },
+        );
+        const writerWorker = new Worker(
+          new URL("./state-store-writer-worker.mjs", import.meta.url),
+          {
+            workerData: {
+              moduleUrl: new URL("../../src/do/state-store.ts", import.meta.url)
+                .href,
+              dbPath: store.dbPath,
+              workspacePath: store.workspacePath,
+              payload: State.stringifyState(state),
+            },
+          },
+        );
+        const lockLocked = once(lockWorker, "message");
+        const writerReady = once(writerWorker, "message");
+        try {
+          const [lockMessage] = yield* Effect.promise(() => lockLocked);
+          if (lockMessage !== "locked")
+            throw new Error(
+              `unexpected lock worker message: ${String(lockMessage)}`,
+            );
+          const [ready] = yield* Effect.promise(() => writerReady);
+          if (ready !== "ready")
+            throw new Error(
+              `unexpected writer worker message: ${String(ready)}`,
+            );
+          const busyAttempt = once(writerWorker, "message");
+          writerWorker.postMessage("go");
+          const [busy] = yield* Effect.promise(() => busyAttempt);
+          if (busy !== "wal-busy")
+            throw new Error(
+              `expected an observed WAL busy attempt, got ${JSON.stringify(busy)}`,
+            );
+          const writeDone = once(writerWorker, "message");
+          lockWorker.postMessage("release");
+          const [done] = yield* Effect.promise(() => writeDone);
+          if (done !== "done")
+            throw new Error(
+              `expected writer completion, got ${JSON.stringify(done)}`,
+            );
+          const read = yield* State.readState({ store });
+          expect(
+            Result.isSuccess(read) && Option.isSome(read.success)
+              ? State.stringifyState(read.success.value)
+              : null,
+          ).toBe(State.stringifyState(state));
+        } finally {
+          yield* Effect.promise(() =>
+            Promise.all([
+              lockWorker.terminate(),
+              writerWorker.terminate(),
+            ]).then(() => undefined),
           );
-          try {
-            const [message] = yield* Effect.promise(() =>
-              once(worker, "message"),
-            );
-            if (message !== "locked")
-              throw new Error(`unexpected worker message: ${String(message)}`);
-            const state = successOf(
-              State.setField("task", "contended", State.emptyState),
-            );
-            yield* State.writeState({ store }, state);
-            const read = yield* State.readState({ store });
-            expect(
-              Result.isSuccess(read) && Option.isSome(read.success)
-                ? State.stringifyState(read.success.value)
-                : null,
-            ).toBe(State.stringifyState(state));
-          } finally {
-            yield* Effect.promise(() => worker.terminate());
-          }
-        }),
+        }
+      }),
     );
 
     it.effect(
