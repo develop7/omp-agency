@@ -1,0 +1,28 @@
+{
+  "name": "agency",
+  "version": "1.0.0",
+  "description": "Near-autonomous workflow for coding agents — talk, do, and quality gates",
+  "author": "srid",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test:tools": "node --test tests/tools/*.test.mjs",
+    "test:do": "vitest run tests/do"
+  },
+  "omp": {
+    "extensions": [
+      "./src/agency-tools.ts"
+    ]
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.2.1",
+    "@oh-my-pi/omptype": "18.12.6",
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.2.1",
+    "effect": "4.2.1"
+  }
+}
