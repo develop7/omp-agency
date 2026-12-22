@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { performance } from "node:perf_hooks";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Context, Layer } from "effect";
@@ -110,9 +111,14 @@ function sleepSync(ms: number): void {
   Atomics.wait(sleepBuffer, 0, 0, ms);
 }
 
-/** Switch a fresh store to WAL, retrying lock-upgrade contention. */
+/**
+ * Switch a fresh store to WAL, retrying lock-upgrade contention within one
+ * monotonic budget. SQLite's busy handler is disabled during the transition so
+ * busy_timeout cannot add a second independent wait to each attempt.
+ */
 function enableWal(db: DatabaseSync, dbPath: string): void {
-  const deadline = Date.now() + BUSY_TIMEOUT_MS;
+  const deadline = performance.now() + BUSY_TIMEOUT_MS;
+  db.exec("PRAGMA busy_timeout = 0");
   for (;;) {
     try {
       const journalMode = pragmaValue(
@@ -123,15 +129,15 @@ function enableWal(db: DatabaseSync, dbPath: string): void {
       if (
         typeof journalMode === "string" &&
         journalMode.toLowerCase() === "wal"
-      )
+      ) {
+        db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
         return;
+      }
       throw new Error(`state: SQLite WAL mode unavailable at ${dbPath}`);
     } catch (error) {
-      if (!isSqliteBusy(error) || Date.now() >= deadline) throw error;
-      // busy_timeout is not honored for the WAL lock upgrade; retry briefly
-      // so a concurrent first writer's completed transition is observed.
+      if (!isSqliteBusy(error) || performance.now() >= deadline) throw error;
       sleepSync(
-        Math.min(WAL_RETRY_DELAY_MS, Math.max(1, deadline - Date.now())),
+        Math.min(WAL_RETRY_DELAY_MS, Math.max(1, deadline - performance.now())),
       );
     }
   }
