@@ -9,8 +9,9 @@ import {
   withIsolatedRepo,
 } from "./helpers.mjs";
 
-// OMP 19.x hosts expose no getAgentDir(); the API must resolve its default
-// state location from the environment instead of the host.
+// OMP 19.x hosts expose no getAgentDir(). initState/readState register the
+// built extension bundle through registerTools(), whose host stub omits
+// getAgentDir, so the API must resolve its state location from the environment.
 test("tools resolve state from the environment when the host lacks getAgentDir", async () => {
   await withIsolatedRepo(async (cwd) => {
     const agentDir = join(cwd, "agent");
