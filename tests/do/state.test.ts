@@ -53,6 +53,45 @@ function successOf<A>(result: Result.Result<A, unknown>): A {
   throw new Error(`expected success, got ${String(result.failure)}`);
 }
 
+const makeStore = Effect.gen(function* () {
+  const storageRoot = yield* Effect.promise(() => makeTempDir("state-store-"));
+  const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+  const store = yield* State.resolveStore({
+    stateDir: cwd,
+    stateRoot: Option.some(storageRoot),
+  });
+  return { storageRoot, cwd, store };
+});
+
+function seedCorruptRow(dbPath: string, workspacePath: string): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(
+      "CREATE TABLE run (workspace_path TEXT PRIMARY KEY, state_json TEXT)",
+    );
+    db.exec("PRAGMA user_version = 1");
+    db.prepare("INSERT INTO run(workspace_path, state_json) VALUES (?, ?)").run(
+      workspacePath,
+      new Uint8Array([1, 2, 3]),
+    );
+  } finally {
+    db.close();
+  }
+}
+
+function expectWorkerMessage(
+  worker: Worker,
+  expected: string,
+): Effect.Effect<void> {
+  return Effect.gen(function* () {
+    const [message] = yield* Effect.promise(() => once(worker, "message"));
+    if (message !== expected)
+      throw new Error(
+        `expected worker message '${expected}', got ${JSON.stringify(message)}`,
+      );
+  });
+}
+
 function step(
   name: StepName,
   status: StepStatus,
@@ -352,14 +391,7 @@ describe("state storage", () => {
   it.layer(StateStoreLive)((it) => {
     it.effect("absent state reads as no snapshot", () =>
       Effect.gen(function* () {
-        const storageRoot = yield* Effect.promise(() =>
-          makeTempDir("state-store-"),
-        );
-        const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
-        const store = yield* State.resolveStore({
-          stateDir: cwd,
-          stateRoot: Option.some(storageRoot),
-        });
+        const { store } = yield* makeStore;
         const absent = yield* State.readState({ store });
         expect(absent).toEqual(Result.succeed(Option.none()));
       }),
@@ -367,23 +399,8 @@ describe("state storage", () => {
 
     it.effect("reports a corrupt non-text state_json row", () =>
       Effect.gen(function* () {
-        const storageRoot = yield* Effect.promise(() =>
-          makeTempDir("state-store-"),
-        );
-        const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
-        const store = yield* State.resolveStore({
-          stateDir: cwd,
-          stateRoot: Option.some(storageRoot),
-        });
-        const db = new DatabaseSync(store.dbPath);
-        db.exec(
-          "CREATE TABLE run (workspace_path TEXT PRIMARY KEY, state_json TEXT)",
-        );
-        db.exec("PRAGMA user_version = 1");
-        db.prepare(
-          "INSERT INTO run(workspace_path, state_json) VALUES (?, ?)",
-        ).run(store.workspacePath, new Uint8Array([1, 2, 3]));
-        db.close();
+        const { store } = yield* makeStore;
+        seedCorruptRow(store.dbPath, store.workspacePath);
 
         const read = yield* State.readState({ store });
         expect(Result.isFailure(read)).toBe(true);
@@ -397,23 +414,8 @@ describe("state storage", () => {
       "context resolution rejects corrupt state unless recovery is allowed",
       () =>
         Effect.gen(function* () {
-          const storageRoot = yield* Effect.promise(() =>
-            makeTempDir("state-store-"),
-          );
-          const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
-          const store = yield* State.resolveStore({
-            stateDir: cwd,
-            stateRoot: Option.some(storageRoot),
-          });
-          const db = new DatabaseSync(store.dbPath);
-          db.exec(
-            "CREATE TABLE run (workspace_path TEXT PRIMARY KEY, state_json TEXT)",
-          );
-          db.exec("PRAGMA user_version = 1");
-          db.prepare(
-            "INSERT INTO run(workspace_path, state_json) VALUES (?, ?)",
-          ).run(store.workspacePath, new Uint8Array([1, 2, 3]));
-          db.close();
+          const { storageRoot, cwd, store } = yield* makeStore;
+          seedCorruptRow(store.dbPath, store.workspacePath);
 
           const rejected = yield* Ops.resolveWorkflowContext(
             false,
@@ -461,20 +463,16 @@ describe("state storage", () => {
     );
 
     it.effect("retries the WAL transition after observing a busy attempt", () =>
-      Effect.gen(function* () {
-        const storageRoot = yield* Effect.promise(() =>
-          makeTempDir("state-store-"),
-        );
-        const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
-        const store = yield* State.resolveStore({
-          stateDir: cwd,
-          stateRoot: Option.some(storageRoot),
-        });
-        const state = successOf(
-          State.setField("task", "contended", State.emptyState),
-        );
-        const lockWorker = new Worker(
-          `import { parentPort, workerData } from "node:worker_threads";
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { store } = yield* makeStore;
+          const state = successOf(
+            State.setField("task", "contended", State.emptyState),
+          );
+          const { lockWorker, writerWorker } = yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              const lockWorker = new Worker(
+                `import { parentPort, workerData } from "node:worker_threads";
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync(workerData.dbPath);
 db.exec("PRAGMA busy_timeout = 5000");
@@ -486,79 +484,63 @@ parentPort.on("message", (message) => {
   db.close();
   parentPort.postMessage("released");
 });`,
-          { eval: true, workerData: { dbPath: store.dbPath } },
-        );
-        const writerWorker = new Worker(
-          new URL("./state-store-writer-worker.mjs", import.meta.url),
-          {
-            workerData: {
-              moduleUrl: new URL("../../src/do/state-store.ts", import.meta.url)
-                .href,
-              dbPath: store.dbPath,
-              workspacePath: store.workspacePath,
-              payload: State.stringifyState(state),
-            },
-          },
-        );
-        const lockLocked = once(lockWorker, "message");
-        const writerReady = once(writerWorker, "message");
-        try {
-          const [lockMessage] = yield* Effect.promise(() => lockLocked);
-          if (lockMessage !== "locked")
-            throw new Error(
-              `unexpected lock worker message: ${String(lockMessage)}`,
-            );
-          const [ready] = yield* Effect.promise(() => writerReady);
-          if (ready !== "ready")
-            throw new Error(
-              `unexpected writer worker message: ${String(ready)}`,
-            );
-          const busyAttempt = once(writerWorker, "message");
+                { eval: true, workerData: { dbPath: store.dbPath } },
+              );
+              const writerWorker = new Worker(
+                new URL("./state-store-writer-worker.mjs", import.meta.url),
+                {
+                  workerData: {
+                    moduleUrl: new URL(
+                      "../../src/do/state-store.ts",
+                      import.meta.url,
+                    ).href,
+                    dbPath: store.dbPath,
+                    workspacePath: store.workspacePath,
+                    payload: State.stringifyState(state),
+                  },
+                },
+              );
+              return { lockWorker, writerWorker };
+            }),
+            ({ lockWorker, writerWorker }) =>
+              Effect.promise(() =>
+                Promise.all([
+                  lockWorker.terminate(),
+                  writerWorker.terminate(),
+                ]).then(() => undefined),
+              ),
+          );
+          yield* Effect.all(
+            [
+              expectWorkerMessage(lockWorker, "locked"),
+              expectWorkerMessage(writerWorker, "ready"),
+            ],
+            { concurrency: "unbounded" },
+          );
+          const busyAttempt = expectWorkerMessage(writerWorker, "wal-busy");
           writerWorker.postMessage("go");
-          const [busy] = yield* Effect.promise(() => busyAttempt);
-          if (busy !== "wal-busy")
-            throw new Error(
-              `expected an observed WAL busy attempt, got ${JSON.stringify(busy)}`,
-            );
-          const writeDone = once(writerWorker, "message");
+          yield* busyAttempt;
+          const writeDone = expectWorkerMessage(writerWorker, "done");
           lockWorker.postMessage("release");
-          const [done] = yield* Effect.promise(() => writeDone);
-          if (done !== "done")
-            throw new Error(
-              `expected writer completion, got ${JSON.stringify(done)}`,
-            );
+          yield* writeDone;
           const read = yield* State.readState({ store });
           expect(
             Result.isSuccess(read) && Option.isSome(read.success)
               ? State.stringifyState(read.success.value)
               : null,
           ).toBe(State.stringifyState(state));
-        } finally {
-          yield* Effect.promise(() =>
-            Promise.all([
-              lockWorker.terminate(),
-              writerWorker.terminate(),
-            ]).then(() => undefined),
-          );
-        }
-      }),
+        }),
+      ),
     );
 
     it.effect(
       "round-trips through SQLite, rolls back failed transactions, isolates worktrees",
       () =>
         Effect.gen(function* () {
-          const storageRoot = yield* Effect.promise(() =>
-            makeTempDir("state-store-"),
-          );
-          const cwd = yield* Effect.promise(() => makeTempDir("worktree-"));
+          const { storageRoot, store } = yield* makeStore;
           const otherWorkspace = yield* Effect.promise(() =>
             makeTempDir("other-worktree-"),
           );
-          const store = yield* State.resolveStore({
-            stateDir: cwd,
-            stateRoot: Option.some(storageRoot),
-          });
           const workspace = { store };
 
           const original = successOf(
