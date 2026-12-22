@@ -102,7 +102,7 @@ runtime-check out='dist-package': build nickel-build
 # Build the Nickel WASM VM with the pinned toolchain and install it into
 # nickel-vm/dist/ (the generated runtime artifact; no longer checked in).
 nickel-build:
-    @set -euo pipefail; \
+    @set -eu; \
       out=$(nix build {{ repo }}#nickelVmWasm --print-out-paths --no-link); \
       rm -rf nickel-vm/dist; \
       mkdir -p nickel-vm/dist; \
